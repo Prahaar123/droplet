@@ -471,7 +471,7 @@ function startHelper() {
       case 'taskbar': taskbar = msg; return;
       case 'startup': startupTask = msg.state; settingsWin.update(); if (startupTold) startupTold(); return;
       // Wi-Fi or a Bluetooth device came or went: { kind, name, connected }.
-      // For island's peeks; droplet itself shows nothing (CLAUDE.md).
+      // The helper tells island itself; droplet shows nothing (CLAUDE.md).
       case 'event': return;
       default: send('state', msg);
     }

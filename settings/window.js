@@ -10,7 +10,7 @@ const { BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
 const { keepIn } = require('../link');
 
-const W = 380;
+const W = 360; // as wide as island's, which can take its place
 const MARGIN = 12;
 const FADE_OUT_MS = 120;
 

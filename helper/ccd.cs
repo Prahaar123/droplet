@@ -56,8 +56,14 @@ static class Program {
   public static bool Watching { get { return watching; } }
 
   [MTAThread]
-  static int Main() {
+  static int Main(string[] args) {
     Console.OutputEncoding = new UTF8Encoding(false);
+    // For building island's side: ccd.exe --test-event wifi|bt <name> 1|0
+    // sends that one message, as if it had happened, and says how it went.
+    if (args.Length == 4 && args[0] == "--test-event") {
+      Console.WriteLine(Island.Send(args[1] == "bt" ? "bt" : "wifi", args[2], args[3] == "1"));
+      return 0;
+    }
     Console.InputEncoding = new UTF8Encoding(false);
     var queue = new BlockingCollection<string>();
     var reader = new Thread(delegate () {
@@ -1144,8 +1150,90 @@ static class Events {
         was = l.told; isNow = l.now; l.told = l.now;
       }
       Program.Write("{\"type\":\"event\",\"kind\":\"" + kind + "\",\"name\":" + Program.Str(isNow ?? was) + ",\"connected\":" + (isNow != null ? "true" : "false") + "}");
+      Program.SafeRun(delegate () { Island.Send(kind, isNow ?? was, isNow != null); });
     }, null, now == null ? DROP_MS : CONNECT_MS, Timeout.Infinite);
   }
+}
+
+// Tells island (github.com/yatinannam/island) about them, on the pipe it
+// listens on. The same checks as its own islandctl.cs (MIT): the server has to
+// run as this Windows user, and learns who we are but cannot act as us. No
+// island, no message. docs/ISLAND-LINK.md has the format.
+static class Island {
+  const uint GENERIC_WRITE = 0x40000000, OPEN_EXISTING = 3, SECURITY_SQOS_PRESENT = 0x00100000, SECURITY_IDENTIFICATION = 0x00010000;
+  const uint QUERY_LIMITED = 0x1000, TOKEN_QUERY = 0x0008;
+  const int ERROR_PIPE_BUSY = 231, TIMEOUT_MS = 500;
+  static readonly IntPtr Invalid = new IntPtr(-1);
+  static readonly object gate = new object();
+
+  static string PipeName() {
+    string test = Environment.GetEnvironmentVariable("ISLAND_PIPE"); // as islandctl, for tests
+    if (!string.IsNullOrEmpty(test) && test.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase)) return test;
+    var sb = new StringBuilder();
+    foreach (char c in Environment.UserName.ToLowerInvariant()) sb.Append(char.IsLetterOrDigit(c) && c < 128 ? c : '_');
+    return @"\\.\pipe\island-" + sb.ToString();
+  }
+
+  public static string Send(string kind, string name, bool connected) {
+    long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+    string json = "{\"v\":1,\"src\":\"droplet\",\"event\":\"Connection\",\"kind\":\"" + kind + "\",\"name\":" + Program.Str(name)
+      + ",\"connected\":" + (connected ? "true" : "false") + ",\"t\":" + t.ToString(CultureInfo.InvariantCulture) + "}\n";
+    // One at a time; if a server ever stops reading, the next ones give up.
+    if (!Monitor.TryEnter(gate, 2000)) return "busy";
+    try {
+      IntPtr pipe = Open(PipeName());
+      if (pipe == Invalid) return "island is not running";
+      try {
+        if (!SameUser(pipe)) return "refused: the pipe is not this user's";
+        var bytes = Encoding.UTF8.GetBytes(json);
+        uint n;
+        return WriteFile(pipe, bytes, (uint)bytes.Length, out n, IntPtr.Zero) && n == bytes.Length ? "sent" : "not sent";
+      } finally { CloseHandle(pipe); }
+    } finally { Monitor.Exit(gate); }
+  }
+
+  static IntPtr Open(string name) {
+    int end = Environment.TickCount + TIMEOUT_MS;
+    while (true) {
+      IntPtr h = CreateFileW(name, GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, IntPtr.Zero);
+      if (h != Invalid) return h;
+      if (Marshal.GetLastWin32Error() != ERROR_PIPE_BUSY) return Invalid;
+      int left = end - Environment.TickCount;
+      if (left <= 0 || !WaitNamedPipeW(name, (uint)left)) return Invalid;
+    }
+  }
+
+  static bool SameUser(IntPtr pipe) {
+    uint pid;
+    if (!GetNamedPipeServerProcessId(pipe, out pid)) return false;
+    IntPtr process = OpenProcess(QUERY_LIMITED, false, pid);
+    if (process == IntPtr.Zero) return false;
+    IntPtr token = IntPtr.Zero;
+    try {
+      if (!OpenProcessToken(process, TOKEN_QUERY, out token)) return false;
+      using (var theirs = new System.Security.Principal.WindowsIdentity(token))
+      using (var mine = System.Security.Principal.WindowsIdentity.GetCurrent())
+        return theirs.User != null && theirs.User.Equals(mine.User);
+    } finally {
+      if (token != IntPtr.Zero) CloseHandle(token);
+      CloseHandle(process);
+    }
+  }
+
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool WaitNamedPipeW(string name, uint timeout);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool WriteFile(IntPtr h, byte[] buffer, uint count, out uint written, IntPtr overlapped);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("advapi32.dll", SetLastError = true)]
+  static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+  [DllImport("kernel32.dll")]
+  static extern bool CloseHandle(IntPtr h);
 }
 
 static class Bt {
