@@ -6,8 +6,9 @@ The owner works in Windows PowerShell, not WSL.
 
 ## Status
 
-- `droplet.js` (motion only) and `glass.js` (paints it): reworked twice from feedback, see the rounds below; the third round is waiting for the owner's review.
-- `helper/ccd.cs`, `helper/index.js`, `wifi.js`, `main.js`: run on Windows 11. Checked for real: brightness, dark mode, night light (Windows' Settings page agrees), hotspot. Volume, mute, output device, power mode and app volume run without errors but were only tried with their current values. Not tried at all: switching the radios, joining a network, external monitors (DDC/CI).
+- Four rounds of feedback are built; the fourth is waiting for the owner's review. Where rounds differ, the later one wins.
+- Checked on real hardware (Windows 11, Intel Wi-Fi and Bluetooth audio): brightness, dark mode, night light, hotspot, both radio switches, leaving and rejoining a saved Wi-Fi network, a wrong password, disconnecting and reconnecting headphones, Screen snip, Win+A, the events.
+- **Not tested:** joining a new network with the right password, open, WPA3 and 802.1X networks, Forget; pairing, PIN prompts and removing a Bluetooth device; a taskbar that is really visible, or on the left, right or top (tested with a pretended taskbar state); more than one screen; external monitors (DDC/CI). Volume, mute, output device and power mode were only tried with their current values.
 - `panel.html/css/js`: built to the redesign, then restyled by the second round. `docs/panel-redesign-draft.html` is the old draft.
 
 ## Redesign the owner asked for
@@ -23,7 +24,7 @@ Reference: macOS Tahoe Control Center (Wi-Fi/Bluetooth pills, round buttons, Dis
 
 ## Second round of feedback (2026-12-24): decisions
 
-Where this differs from the section above, this wins. The third round below wins over both.
+Where this differs from the section above, this wins. Later rounds below win over both.
 
 - **Look:** inspired by Tahoe's Liquid Glass, not a copy; bright, with specular rims. `glass.js` is island's pipeline (`desktopCapturer` at 1/3 size and 15 fps, blur 22, luminosity layer, tint, noise) with island's material colours at transparency 70 (island's default is 35) to be brighter. The panel is the glass; the modules are lighter fills on it with a 1 px rim, brightest along the top edge.
 - **Content protection is on** (as in island), or the glass would blur its own picture. So the panel is missing from screenshots, recordings and screen shares.
@@ -48,6 +49,26 @@ Where this differs from the section above, this wins. The third round below wins
 - **Night light** has no API: `Night` rewrites Windows' own registry record. If the record looks unfamiliar, the button opens Settings instead. **Hotspot** works unpackaged through `NetworkOperatorTetheringManager`; without a connection to share it opens Settings. **Dark mode** sets both the apps and the taskbar theme and broadcasts `ImmersiveColorSet`.
 - Screenshots: `docs/screenshots/`, from the browser preview with sample data. Look at each one before calling it done.
 
+## Fourth round (2026-12-24): decisions
+
+`docs/reference` (One UI screenshots) was not in the folder, so the bars follow the owner's description.
+
+- **Layout:** Dark mode sits beside the brightness bar; the round buttons are Power mode, Night light, Hotspot, Screen snip. Pills and bars are 60 px high, all six small circles 48 px (6 px of pill around them). All round buttons live in `.orbit`: shrink, name below. The gaps between the rows are 22 px because the names need 15.
+- **Bars:** `.fill` is a pill as long as the bar, pushed left, so its round end slides out past the edge near zero and is never squashed. `.ball` sits on that end and only shows while dragging, over a translucent fill. The symbol exists twice, light on the track and dark where the fill covers it. The ball is centred under the cursor, except in the first 60 px, where it runs ahead so that the bar's very edge is 0.
+- **Dragging brightness:** the card is at 0% now, not 5%.
+- **Long pages** grow to the screen's height; `.scroll` fades whichever edge cuts something off, and its 4 px scrollbar shows only while scrolling. The Wi-Fi list stops at 444 px.
+- **Screen snip** waits for the panel's last frame (`afterClose` in `main.js`).
+- **Wi-Fi** (`Wlan` in `ccd.cs`, Native Wifi API; `wifi.js` and netsh are gone). Networks are named by the hex of their SSID. The password travels page, main, helper stdin (base64), profile XML in memory, and nowhere else: keep it out of messages, errors and logs. One attempt at a time; a profile it created is deleted if it fails, is replaced, or the app quits halfway (`Undo`), and a saved profile whose password was replaced is put back. Wrong password arrives as reason `48005`, not the documented `48014`. Only 802.1X networks open Settings; the "Settings…" links at the bottom of the pages stayed.
+- **Bluetooth** (`Bt`, `BtAudio`): connect and disconnect ask the audio driver (`KSPROPERTY_ONESHOT_RECONNECT` / `DISCONNECT`). Endpoints are matched by container ID, because with Intel's audio offload they hang on Intel's driver and carry no Bluetooth address. Its disconnect stops the sound but can leave the link up, so `IOCTL_BTH_DISCONNECT_DEVICE` follows. Other device types say in their row that they connect only from the device. Searching starts only on a click: it can make Bluetooth audio stutter. `DeviceInformation` from a list says "not paired" even when it is; `CreateFromIdAsync` tells the truth.
+- **Remove and Forget** need a second press.
+- **Staying open:** the page tells main (`pin`) while a password field has the focus or a pairing question is open. Afterwards, with the cursor elsewhere, the panel waits for it to come back once.
+
+## Connection events, and island's peeks (after the port)
+
+The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 5 s and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected".
+
+droplet does nothing with them (`main.js`, `case 'event'`), and **must not get a popup of its own**. In island they become small peeks: icon, name, Connected or Disconnected, following island's own rules for fullscreen and Do Not Disturb, with an on/off setting in island's settings.
+
 ## Run
 
 ```powershell
@@ -56,19 +77,19 @@ npm start      # then Ctrl+Alt+C
 ```
 Open panel.html in a browser to preview on mock data.
 
-## Position and how it opens (decided 2026-12-24, not built yet)
+## Position and how it opens (built 2026-12-24)
 
-Make the position a setting (later: in island's settings), with a smart default from the taskbar mode:
+All settings are in the tray menu for now, later in island's settings: Position, Open with, Background.
 
-| Taskbar | Default position | Main way to open |
+| Taskbar | "Follow the taskbar" (default) | Main way to open |
 |---|---|---|
-| Auto-hide (the owner's setup) | Top right, drop falls down (`origin: 'top'`) | Hot zone on the top edge + hotkey |
-| Always visible | Above our tray icon, drop rises out of the taskbar (`origin: 'bottom'`) | Tray icon click + hotkey / Win+A |
+| Hides itself (the owner's setup) | Top right, the drop falls down | Hot zone on the top edge, hotkey |
+| Always visible | At our tray icon, the drop comes out of the taskbar | Tray icon, hotkey, Win+A |
 
-- Detect auto-hide with `SHAppBarMessage(ABM_GETSTATE)` (ABS_AUTOHIDE).
-- Above-taskbar: anchor the panel to `tray.getBounds()`; read the taskbar edge with `SHAppBarMessage(ABM_GETTASKBARPOS)` so the drop comes from that edge (top/side taskbars exist via ExplorerPatcher).
-- Settings: Position (top right, top left, above taskbar, follow the taskbar), Open with (hotkey, tray icon, hot zone, replace Win+A), Hot zone on/off.
-- Win+A override: optional, OFF by default, via a low-level keyboard hook. Windows' own Quick Settings cannot be replaced; don't inject into Explorer.
-- Hot zone: on by default for auto-hide, off by default when the taskbar is always visible. Never a bottom-edge hot zone (it fights the auto-hide taskbar).
-- Multiple monitors: open on the display whose taskbar was clicked, or under the cursor for the hotkey.
-- Top-left may later belong to a separate notepad idea (top-left corner + drag), so check before defaulting anything there.
+- The helper's `taskbar` message says whether it hides, its edge and thickness (`SHAppBarMessage`); asked at the start, on every open and when the work area changes.
+- `place()` in `main.js` puts the window there and tells the page where the panel goes. The drop comes from the taskbar's own edge; `droplet.js` does left and right by swapping x and y.
+- Icon in the overflow, or on another screen: the panel goes to the clock's end of the taskbar.
+- The hot zone is on when the taskbar hides, off otherwise, until the owner chooses (`hotZone: null` means automatic). It always opens at the top. **Never a bottom-edge hot zone**: it fights the hiding taskbar.
+- Win+A is off by default: a low-level keyboard hook that exists only while the setting is on. Windows' own Quick Settings cannot be replaced; don't inject into Explorer.
+- Several screens: the panel opens on the one the cursor is on.
+- Top left is only an option. It may later belong to a separate notepad idea (top-left corner + drag), so check before defaulting anything there.

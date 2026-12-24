@@ -8,8 +8,10 @@ Built for a future pull request to [island](https://github.com/yatinannam/island
 
 | Part | How it works | Status |
 |---|---|---|
-| Wi-Fi on/off, current network, networks in range, connect to a saved network | WinRT `Radio` API + `netsh wlan` | Listing works; on/off and connecting not yet tried |
-| Bluetooth on/off, paired devices and which are connected | WinRT `Radio` + `DeviceInformation` | Listing works; on/off not yet tried |
+| Wi-Fi on/off, networks in range, join, leave, forget | WinRT `Radio` + Native Wifi API | Works for saved networks; joining a new one not yet tried with a right password |
+| Bluetooth on/off, connect and disconnect audio devices | WinRT `Radio`, audio driver properties | Works on Windows 11 |
+| Bluetooth: find, pair, remove | WinRT `DeviceInformation` | Finding works; pairing and removing not yet tried |
+| Opening from the taskbar, the top edge, a hotkey or Win+A | `SHAppBarMessage`, keyboard hook | Works; taskbars that stay visible only simulated |
 | Dark mode | Theme registry values + `WM_SETTINGCHANGE` | Works on Windows 11 |
 | Power mode (efficiency / balanced / performance) | `PowerSetActiveOverlayScheme` | Reads correctly; setting only tried with unchanged values |
 | Built-in screen brightness | WMI `WmiMonitorBrightnessMethods` | Works on Windows 11 |
@@ -30,7 +32,7 @@ npm install
 npm start
 ```
 
-Then press **Ctrl+Alt+C**, click the tray icon, or rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. The tray menu switches the background between Solid and Glass.
+Then press **Ctrl+Alt+C**, click the tray icon, or rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. The tray menu has the settings: position, ways to open, Solid or Glass background.
 
 On first run the helper (`helper/ccd.cs`) is compiled into `helper/bin/ccd.exe`. If compiling fails, the error appears in the terminal. Paste it to Claude.
 
@@ -46,7 +48,6 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `panel.html`, `panel.css`, `panel.js` | The Control Center UI, plus a mock backend for browser preview |
 | `helper/ccd.cs` | Windows helper: audio, brightness, radios, Bluetooth, power mode, media keys |
 | `helper/index.js` | Compiles and runs the helper; only lets known command shapes through |
-| `wifi.js` | `netsh` parsing for Wi-Fi networks |
 
 ## Known limits
 
