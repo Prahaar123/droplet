@@ -53,7 +53,6 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 
 - Listing Wi-Fi networks needs location access for apps on Windows 11 24H2 and later. The panel shows a button for that setting.
 - Connecting to a new Wi-Fi network or a Bluetooth device opens Windows Settings, because Windows has no simple public API for either.
-- `netsh` output is parsed in English.
 - The hot zone avoids the window buttons, but it shares the top edge with browser tabs. It can be turned off from the tray menu.
 - The panel does not appear in screenshots or screen shares, because the glass background captures the screen behind it.
 
