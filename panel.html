@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>droplet</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="glass"></canvas>
+  <div id="panel" role="dialog" aria-label="Control Center">
+  <div id="pages">
+
+    <!-- Main page -->
+    <div class="page" id="page-main">
+      <div class="pair">
+        <div class="pill rv" id="p-wifi" style="--i:0">
+          <button class="circ" data-toggle="wifi" aria-label="Wi-Fi on or off"><svg viewBox="0 0 24 24"><path d="M12 18.5a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM5.6 13.7a9 9 0 0 1 12.8 0l-1.6 1.6a6.8 6.8 0 0 0-9.6 0zM2.4 10.5a13.5 13.5 0 0 1 19.2 0L20 12.1a11.2 11.2 0 0 0-16 0z"/></svg></button>
+          <button class="ptxt" data-go="wifi"><b>Wi-Fi</b><span id="wifi-sub">…</span></button>
+        </div>
+        <div class="pill rv" id="p-bt" style="--i:1">
+          <button class="circ" data-toggle="bt" aria-label="Bluetooth on or off"><svg viewBox="0 0 24 24"><path d="M11 2h1l5.6 5.4-4.4 4.6 4.4 4.6L12 22h-1v-7.6l-4.2 4.2-1.4-1.4L10.9 12 5.4 6.8l1.4-1.4L11 9.6zm2 3v5.1l2.6-2.6zm0 8.9V19l2.6-2.5z"/></svg></button>
+          <button class="ptxt" data-go="bt"><b>Bluetooth</b><span id="bt-sub">…</span></button>
+        </div>
+      </div>
+
+      <div class="quad">
+        <div class="rv orbit" style="--i:2"><button class="orb" id="o-power" data-toggle="power" aria-label="Balanced"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg></button><span class="olabel" id="l-power" aria-hidden="true">Balanced</span></div>
+        <div class="rv orbit" style="--i:3"><button class="orb" data-toggle="night" aria-label="Night light"><svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg></button><span class="olabel" aria-hidden="true">Night light</span></div>
+        <div class="rv orbit" style="--i:4"><button class="orb" data-toggle="hotspot" aria-label="Hotspot"><svg viewBox="0 0 24 24"><path d="M12 10.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM7.4 16.6a6.5 6.5 0 0 1 0-8.2l1.3 1.1a4.8 4.8 0 0 0 0 6zm9.2 0-1.3-1.1a4.8 4.8 0 0 0 0-6l1.3-1.1a6.5 6.5 0 0 1 0 8.2zM4.7 19a10 10 0 0 1 0-13l1.3 1.1a8.2 8.2 0 0 0 0 10.8zm14.6 0L18 17.9a8.2 8.2 0 0 0 0-10.8L19.3 6a10 10 0 0 1 0 13z"/></svg></button><span class="olabel" aria-hidden="true">Hotspot</span></div>
+        <div class="rv orbit" style="--i:5"><button class="orb" data-toggle="dark" aria-label="Dark mode"><svg viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 2v15a7.5 7.5 0 0 0 0-15z" fill-rule="evenodd"/></svg></button><span class="olabel" aria-hidden="true">Dark mode</span></div>
+      </div>
+
+      <div class="barrow rv" style="--i:6">
+        <div id="s-bright"></div>
+        <button class="orb side" data-toggle="night" aria-label="Night light"><svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg></button>
+      </div>
+
+      <div class="barrow rv" style="--i:7">
+        <div id="s-vol"></div>
+        <button class="orb side" data-go="sound" aria-label="Sound output"><svg viewBox="0 0 24 24"><path d="M7 16.5H4.5a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 13.5 5.5 7h-11z"/></svg></button>
+      </div>
+    </div>
+
+    <!-- Wi-Fi -->
+    <div class="page" id="page-wifi" hidden>
+      <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Wi-Fi</b><button class="switch" role="switch" aria-checked="false" data-toggle="wifi" aria-label="Wi-Fi on or off"></button></div>
+      <div class="list scroll" id="wifi-list"></div>
+      <button class="foot" data-link="wifi">Wi-Fi Settings…</button>
+    </div>
+
+    <!-- Bluetooth -->
+    <div class="page" id="page-bt" hidden>
+      <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Bluetooth</b><button class="switch" role="switch" aria-checked="false" data-toggle="bt" aria-label="Bluetooth on or off"></button></div>
+      <div class="list scroll" id="bt-list"></div>
+      <button class="foot" data-link="bluetooth">Bluetooth Settings…</button>
+    </div>
+
+    <!-- Display -->
+    <div class="page" id="page-display" hidden>
+      <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Display</b><span></span></div>
+      <div class="list scroll" id="display-list"></div>
+      <button class="foot" data-link="display">Display Settings…</button>
+    </div>
+
+    <!-- Sound -->
+    <div class="page" id="page-sound" hidden>
+      <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Sound</b><button class="back" id="mute" data-toggle="mute" aria-label="Mute"></button></div>
+      <div class="scroll">
+      <div class="cap">Output</div>
+      <div class="list" id="out-list"></div>
+      <div class="cap" id="apps-cap">Apps</div>
+      <div class="list" id="apps"></div>
+      </div>
+      <button class="foot" data-link="sound">Sound Settings…</button>
+    </div>
+
+  </div>
+  </div>
+</div>
+<script src="glass.js"></script>
+<script src="droplet.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

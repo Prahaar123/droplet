@@ -1,0 +1,16 @@
+{
+  "name": "droplet",
+  "productName": "droplet",
+  "version": "0.1.0",
+  "description": "A macOS-style Control Center for Windows that drops from the top of the screen like water",
+  "author": "Prahaar Akkaldevi",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --open"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}
