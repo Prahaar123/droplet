@@ -23,7 +23,7 @@ app.setAppUserModelId('com.prahaar.droplet');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 const WIN_W = 420;
-const WIN_H = 780;
+const WIN_H = 1000; // room for long pages, as far as the screen has it
 const HOTKEY = 'Ctrl+Alt+C';
 // Hot zone: the top 3 px of the screen, from 540 px to 150 px left of the right
 // edge. That keeps it clear of the minimize, maximize and close buttons.
@@ -59,6 +59,7 @@ let held = false;      // a slider is being dragged
 let mouseOn = null;    // whether the window takes the mouse
 let hintSent = 0;
 let clickedAway = 0;   // when a click outside last closed the panel
+let afterClose = null; // runs when the panel is gone from the screen
 let safe = null;       // where the cursor may be besides the panel without closing it
 let entered = false;   // the cursor has been on the panel (or came from the hot zone)
 let settings = { hotZone: true, look: 'solid' }; // look: 'solid' | 'glass'
@@ -171,6 +172,7 @@ async function sendCapture(d) {
 function open(how) {
   if (!win || state === 'open' || state === 'opening') return;
   state = 'opening';
+  afterClose = null;
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   place(d);
   win.show();
@@ -208,6 +210,7 @@ function close() {
 function hidden() {
   state = 'closed';
   panelRect = null;
+  if (afterClose) { const f = afterClose; afterClose = null; setTimeout(f, 60); } // once the last frame is gone
   // The window stays shown while closed, but it must not keep the keyboard.
   // win.blur() does nothing here; hiding makes Windows activate the app below.
   // (island saw clicks die after a hide with backgroundThrottling off; it is on.)
@@ -360,6 +363,11 @@ ipcMain.on('wifi-connect', async (_e, ssid) => {
 ipcMain.on('settings-link', (_e, key) => {
   const url = SETTINGS_LINKS[key];
   if (url) { shell.openExternal(url); close(); }
+});
+
+ipcMain.on('snip', () => {
+  afterClose = () => shell.openExternal('ms-screenclip:');
+  close();
 });
 
 // ---- start -------------------------------------------------------------------

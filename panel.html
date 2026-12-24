@@ -30,17 +30,17 @@
         <div class="rv orbit" style="--i:2"><button class="orb" id="o-power" data-toggle="power" aria-label="Balanced"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg></button><span class="olabel" id="l-power" aria-hidden="true">Balanced</span></div>
         <div class="rv orbit" style="--i:3"><button class="orb" data-toggle="night" aria-label="Night light"><svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg></button><span class="olabel" aria-hidden="true">Night light</span></div>
         <div class="rv orbit" style="--i:4"><button class="orb" data-toggle="hotspot" aria-label="Hotspot"><svg viewBox="0 0 24 24"><path d="M12 10.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM7.4 16.6a6.5 6.5 0 0 1 0-8.2l1.3 1.1a4.8 4.8 0 0 0 0 6zm9.2 0-1.3-1.1a4.8 4.8 0 0 0 0-6l1.3-1.1a6.5 6.5 0 0 1 0 8.2zM4.7 19a10 10 0 0 1 0-13l1.3 1.1a8.2 8.2 0 0 0 0 10.8zm14.6 0L18 17.9a8.2 8.2 0 0 0 0-10.8L19.3 6a10 10 0 0 1 0 13z"/></svg></button><span class="olabel" aria-hidden="true">Hotspot</span></div>
-        <div class="rv orbit" style="--i:5"><button class="orb" data-toggle="dark" aria-label="Dark mode"><svg viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 2v15a7.5 7.5 0 0 0 0-15z" fill-rule="evenodd"/></svg></button><span class="olabel" aria-hidden="true">Dark mode</span></div>
+        <div class="rv orbit" style="--i:5"><button class="orb" data-snip aria-label="Screen snip"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3v2H5v3zm13-5h3a2 2 0 0 1 2 2v3h-2V5h-3zM5 16v3h3v2H5a2 2 0 0 1-2-2v-3zm14 0h2v3a2 2 0 0 1-2 2h-3v-2h3zM12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg></button><span class="olabel" aria-hidden="true">Screen snip</span></div>
       </div>
 
       <div class="barrow rv" style="--i:6">
         <div id="s-bright"></div>
-        <button class="orb side" data-toggle="night" aria-label="Night light"><svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg></button>
+        <div class="orbit side"><button class="orb" data-toggle="dark" aria-label="Dark mode"><svg viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 2v15a7.5 7.5 0 0 0 0-15z" fill-rule="evenodd"/></svg></button><span class="olabel" aria-hidden="true">Dark mode</span></div>
       </div>
 
       <div class="barrow rv" style="--i:7">
         <div id="s-vol"></div>
-        <button class="orb side" data-go="sound" aria-label="Sound output"><svg viewBox="0 0 24 24"><path d="M7 16.5H4.5a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 13.5 5.5 7h-11z"/></svg></button>
+        <div class="orbit side"><button class="orb" data-go="sound" aria-label="Sound output"><svg viewBox="0 0 24 24"><path d="M7 16.5H4.5a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 13.5 5.5 7h-11z"/></svg></button><span class="olabel" aria-hidden="true">Output</span></div>
       </div>
     </div>
 
@@ -68,7 +68,7 @@
     <!-- Sound -->
     <div class="page" id="page-sound" hidden>
       <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Sound</b><button class="back" id="mute" data-toggle="mute" aria-label="Mute"></button></div>
-      <div class="scroll">
+      <div class="scroll" id="sound-scroll">
       <div class="cap">Output</div>
       <div class="list" id="out-list"></div>
       <div class="cap" id="apps-cap">Apps</div>

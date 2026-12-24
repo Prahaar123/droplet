@@ -9,6 +9,8 @@
   --track: rgba(255, 255, 255, 0.18);
   --fill: rgba(255, 255, 255, 0.92);
   --on-bar: rgba(0, 0, 0, 0.82);
+  --ball: #f4f4f6;
+  --bar-drag: rgba(255, 255, 255, 0.09);
   --hover: rgba(255, 255, 255, 0.1);
   --press: rgba(255, 255, 255, 0.16);
   /* ours: the lighter glass of the modules, and what "on" looks like */
@@ -28,6 +30,8 @@ body.light {
   --track: rgba(0, 0, 0, 0.12);
   --fill: rgba(0, 0, 0, 0.78);
   --on-bar: #fff;
+  --ball: #2e2e30;
+  --bar-drag: rgba(255, 255, 255, 0.6);
   --hover: rgba(0, 0, 0, 0.06);
   --press: rgba(0, 0, 0, 0.1);
   --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.46));
@@ -90,8 +94,8 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pill {
-  display: flex; align-items: center; gap: 9px; min-width: 0; height: 56px; padding: 0 14px 0 9px;
-  border-radius: 28px; background: var(--glass); box-shadow: var(--lift);
+  display: flex; align-items: center; gap: 9px; min-width: 0; height: 60px; padding: 0 12px 0 6px;
+  border-radius: 30px; background: var(--glass); box-shadow: var(--lift);
 }
 .pill:hover { background: var(--glass-hi); }
 .pill.unavailable { opacity: 0.45 !important; }
@@ -99,14 +103,14 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
   flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--press);
   transition: background 0.2s, color 0.2s, scale var(--pop);
 }
-.circ { width: 38px; height: 38px; }
-.circ svg { width: 20px; height: 20px; }
+.circ { width: 48px; height: 48px; } /* as the round buttons: 6 px of pill all around */
+.circ svg { width: 22px; height: 22px; }
 .pill.on .circ, .orb.on, .orb.on:hover { background: var(--on); color: var(--on-icon); }
 .ptxt { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; border-radius: 12px; }
 .ptxt b { font-weight: 600; }
 .ptxt span { color: var(--label-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.quad { display: flex; justify-content: space-between; padding: 0 6px 9px; }
+.quad { display: flex; justify-content: space-between; padding: 0 10px; }
 .orbit { position: relative; }
 .olabel {
   position: absolute; left: 50%; top: 100%; translate: -50% -3px; opacity: 0; pointer-events: none;
@@ -117,7 +121,7 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 .orbit:hover .orb, .orbit:has(:focus-visible) .orb { scale: 0.94; }
 .orbit:active .orb { scale: 0.88; transition: background 0.2s, color 0.2s, scale var(--press-in); }
 .orb {
-  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
   background: var(--glass); box-shadow: var(--lift);
   transition: background 0.2s, color 0.2s, scale var(--pop);
 }
@@ -126,10 +130,11 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 .orb:disabled { opacity: 0.45; }
 
 /* The card keeps its size whatever is in it. */
-#page-main { height: 332px; justify-content: space-between; gap: 0; }
+#page-main { height: 332px; padding: 18px 16px 20px; justify-content: space-between; gap: 0; }
 .barrow { display: flex; gap: 10px; }
-.barrow > div { flex: 1; min-width: 0; }
-.side { width: 60px; height: 60px; flex: none; }
+.barrow > :first-child { flex: 1; min-width: 0; }
+.side { flex: none; }
+.side .orb { width: 60px; height: 60px; }
 .back svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #mute svg { fill: currentColor; stroke: none; }
 #mute.on { background: var(--on); color: var(--on-icon); }
@@ -139,28 +144,42 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 #panel.shown .pill:hover { scale: 1.04; }
 .bar { transition: scale var(--pop), background 0.16s; }
 .bar:hover, .bar.active { scale: 1.02; }
-.back:hover, .side:hover { scale: 1.05; }
+.back:hover { scale: 1.05; }
 #panel.shown .pill:active { scale: 0.96; transition: scale var(--press-in); transition-delay: 0s; }
-.back:active, .side:active { scale: 0.96; }
+.back:active { scale: 0.96; }
 .back { transition: scale var(--pop); }
 
 /* ---- bar ---- */
 
+/* One UI's bar. The fill is a pill as long as the bar, pushed out to the left,
+   so its round end slides past the edge near zero instead of being squashed.
+   The ball sits exactly on that end: at rest it is part of the fill, while
+   dragging the fill turns translucent and the ball stays solid. */
 .bar { --v: 0; --bh: 60px; height: var(--bh); border-radius: calc(var(--bh) / 2); background: var(--glass); box-shadow: var(--lift); overflow: hidden; touch-action: none; }
 .bar::before { z-index: 1; }
-.fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--bh) + (100% - var(--bh)) * var(--v)); border-radius: inherit; background: var(--fill); }
-.sym { position: absolute; left: 0; top: 0; width: var(--bh); height: var(--bh); display: grid; place-items: center; color: var(--on-bar); }
+.fill, .mover, .over, .over > span { position: absolute; inset: 0; border-radius: inherit; }
+.fill, .mover, .over { translate: calc((var(--v) - 1) * 100%); }
+.fill { background: var(--fill); transition: opacity 0.2s ease; }
+.ball { position: absolute; right: 0; top: 0; width: var(--bh); height: var(--bh); border-radius: 50%; background: var(--ball); opacity: 0; transition: opacity 0.12s ease 0.2s; } /* leaves once the fill is solid behind it */
+.bar.active .fill { opacity: 0.64; transition-duration: 0.12s; }
+.bar.active .ball { opacity: 1; transition: opacity 0.08s ease; }
+.bar.active { background: var(--bar-drag); }
+/* The symbol twice: light on the track, and dark where the fill covers it. */
+.over { overflow: hidden; }
+.over > span { translate: calc((1 - var(--v)) * 100%); }
+.sym { position: absolute; left: 0; top: 0; width: var(--bh); height: var(--bh); display: grid; place-items: center; color: var(--label); }
+.over .sym { color: var(--on-bar); }
 .sym svg { width: 22px; height: 22px; }
-.bar.muted .fill { opacity: 0.45; }
+.bar.muted:not(.active) .fill { opacity: 0.45; }
 .bar.none { opacity: 0.45; }
 .level .bar { --bh: 44px; margin-top: 6px; }
 .level .sym svg { width: 18px; height: 18px; }
 
 /* Dragging brightness: only that bar stays, so the screen shows the change. */
 #glass { transition: opacity 0.24s ease; }
-#stage:has(.seeing) #glass { opacity: 0.05; transition-duration: 0.11s; }
+#stage:has(.seeing) #glass { opacity: 0; transition-duration: 0.11s; }
 .side, .phead, .foot, .level { transition: opacity 0.24s ease, scale var(--pop), background 0.2s, color 0.2s; }
-#panel.seeing :is(.rv:not(:has(.active)), .side, .phead, .foot, .level:not(:has(.active)), .level .name) {
+#panel.seeing :is(.rv:not(:has(.active)), .side, .phead, .foot, .level:not(:has(.active)), .level .name, .cap, .olabel) {
   opacity: 0; scale: 0.94; transition: opacity 0.11s ease, scale 0.11s ease; transition-delay: 0s;
 }
 #panel.seeing .bar.active { background: rgba(40, 40, 43, 0.62); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3); }
@@ -178,7 +197,10 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 .switch[aria-checked="true"]::after { translate: 16px 0; }
 .switch:disabled { opacity: 0.45; }
 
-.scroll { max-height: min(400px, calc(100vh - 150px)); overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+/* Grows as far as the screen allows; past that it scrolls and the cut edge fades. */
+.scroll { --up: 0px; --down: 0px; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-gutter: stable; margin: 0 -8px; padding: 0 4px 0 8px; mask: linear-gradient(transparent, #000 var(--up), #000 calc(100% - var(--down)), transparent); }
+.scroll.up { --up: 26px; }
+.scroll.down { --down: 34px; }
 .list { display: flex; flex-direction: column; gap: 2px; }
 .cap { color: var(--label-2); font-size: 11.5px; font-weight: 600; padding: 2px 6px 6px; }
 #apps-cap { padding-top: 14px; }
@@ -198,8 +220,9 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 .foot { align-self: flex-start; color: var(--label-2); font-size: 12px; padding: 5px 10px; margin: auto -4px -4px; border-radius: 14px; }
 .foot:hover { background: var(--hover); color: var(--label); }
 
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-thumb { background: var(--track); border-radius: 3px; }
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 2px; }
+.scrolling::-webkit-scrollbar-thumb { background: var(--track); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

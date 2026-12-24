@@ -78,8 +78,9 @@
     el.setAttribute('aria-label', label);
     el.setAttribute('aria-valuemin', 0);
     el.setAttribute('aria-valuemax', 100);
-    el.innerHTML = `<div class="fill"></div><span class="sym">${icon}</span>`;
-    const sym = el.querySelector('.sym');
+    el.innerHTML = '<span class="sym"></span><div class="fill"></div><div class="mover"><div class="ball"></div></div><div class="over"><span><span class="sym"></span></span></div>';
+    const syms = [...el.querySelectorAll('.sym')];
+    syms.forEach((s) => setHtml(s, icon));
     let v = value;
     let drag = null; // { x: where it began, grab: cursor to fill edge, tap: still a tap }
     let timer = 0;
@@ -94,11 +95,13 @@
       timer = setTimeout(() => { timer = 0; if (pending) { pending = false; emit(); } }, every);
     };
     const move = (nv) => { v = Math.min(1, Math.max(0, nv)); draw(); emit(); };
-    // The fill's edge runs from one bar height (0) to the full width (1).
-    const edge = (r) => r.height + (r.width - r.height) * v;
+    // The ball is centred under the cursor, except near the left end, where it
+    // runs ahead so that the very edge of the bar is 0.
+    const toEdge = (x, h) => (x < h ? x * 1.5 : x + h / 2);
+    const toCursor = (edge, h) => (edge < h * 1.5 ? edge / 1.5 : edge - h / 2);
     const follow = (e) => {
       const r = el.getBoundingClientRect();
-      move((e.clientX - r.left + drag.grab - r.height) / (r.width - r.height));
+      move(toEdge(e.clientX - r.left + drag.grab, r.height) / r.width);
     };
     const begin = () => { drag.tap = false; el.classList.add('active'); if (onDrag) onDrag(true); };
     el.addEventListener('pointerdown', (e) => {
@@ -107,7 +110,7 @@
       cc.hold(true); // keep the mouse and stay open while the drag wanders outside
       const r = el.getBoundingClientRect();
       const onSym = !!onTap && e.clientX - r.left < r.height;
-      drag = { x: e.clientX, grab: onSym ? edge(r) - (e.clientX - r.left) : 0, tap: onSym };
+      drag = { x: e.clientX, grab: onSym ? toCursor(r.width * v, r.height) - (e.clientX - r.left) : 0, tap: onSym };
       if (!onSym) { begin(); follow(e); }
     });
     el.addEventListener('pointermove', (e) => {
@@ -138,7 +141,7 @@
       el,
       set(nv, muted, iconHtml) {
         el.classList.toggle('muted', !!muted);
-        if (iconHtml) setHtml(sym, iconHtml);
+        if (iconHtml) syms.forEach((s) => setHtml(s, iconHtml));
         if (drag && !drag.tap) return;
         v = nv;
         draw();
@@ -365,6 +368,25 @@
     if (name === 'bt') cc.cmd('refresh');
   }
 
+  // ---- scrolling ---------------------------------------------------------------
+
+  // Fade the edges that cut something off; the scrollbar shows only on the move.
+  const edges = (el) => {
+    el.classList.toggle('up', el.scrollTop > 1);
+    el.classList.toggle('down', el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  for (const el of $$('.scroll')) {
+    let timer = 0;
+    el.addEventListener('scroll', () => {
+      edges(el);
+      el.classList.add('scrolling');
+      clearTimeout(timer);
+      timer = setTimeout(() => el.classList.remove('scrolling'), 700);
+    });
+    new ResizeObserver(() => edges(el)).observe(el);
+    new MutationObserver(() => edges(el)).observe(el, { childList: true, subtree: true });
+  }
+
   // ---- input ---------------------------------------------------------------------
 
   panel.addEventListener('click', (e) => {
@@ -373,6 +395,7 @@
     const focus = e.detail === 0; // opened with the keyboard
     if (b.dataset.go) return go(b.dataset.go, { focus });
     if ('back' in b.dataset) return go('main', { focus });
+    if ('snip' in b.dataset) return cc.snip();
     if (b.dataset.link) return cc.settingsLink(b.dataset.link);
     if (b.dataset.device) { touch('device'); S.audio.device = b.dataset.device; renderAudio(); return cc.cmd(`device ${b.dataset.device}`); }
     if (b.dataset.ssid !== undefined) {
@@ -612,6 +635,7 @@
       wifiRefresh: () => setTimeout(wifi, 300),
       wifiConnect: () => {},
       settingsLink: () => {},
+      snip: () => api.close(),
     };
     // Something to see through the glass: a desktop with sharp shapes on it.
     function wallpaper() {

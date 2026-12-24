@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('cc', {
   panelRect: (r) => ipcRenderer.send('panel-rect', r),
   wifiRefresh: () => ipcRenderer.send('wifi-refresh'),
   wifiConnect: (ssid) => ipcRenderer.send('wifi-connect', ssid),
+  snip: () => ipcRenderer.send('snip'),
   settingsLink: (key) => ipcRenderer.send('settings-link', key),
 });
