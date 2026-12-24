@@ -1,5 +1,5 @@
 // The settings window, in the style of island's flyout. It knows nothing of the
-// panel: `host` is what main gives it, so it can move into island's settings.
+// panel: `host` is what main gives it.
 //   host.payload()             what the page shows
 //   host.set(patch)            change settings
 //   host.action(name, value)   everything that is not a setting

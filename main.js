@@ -422,7 +422,7 @@ function startHelper() {
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
       // Wi-Fi or a Bluetooth device came or went: { kind, name, connected }.
-      // For island's peeks after the port; droplet shows nothing (CLAUDE.md).
+      // For island's peeks; droplet itself shows nothing (CLAUDE.md).
       case 'event': return;
       default: send('state', msg);
     }

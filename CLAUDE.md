@@ -1,6 +1,8 @@
 # droplet: notes for Claude Code
 
-A macOS-style Control Center for Windows (Electron + a C# helper compiled with Windows' own csc.exe). It drops from the top of the screen as a water drop and spreads into the panel. Goal: a pull request into github.com/yatinannam/island (fork: Prahaar123/island, branch `control-center`) as a second window inside island, separate from the notch. Read island's CLAUDE.md before porting; it lists ideas its owner rejected.
+A macOS-style Control Center for Windows (Electron + a C# helper compiled with Windows' own csc.exe). It drops from the top of the screen as a water drop and spreads into the panel. Public name: **droplet by prahaar**.
+
+**droplet is its own app (decided 2026-12-25, this replaces the plan to port it into island).** It and [island](https://github.com/yatinannam/island) each work alone, and connect when both are installed: a tab in each other's settings, and droplet's Wi-Fi and Bluetooth events as island's peeks. The owner makes island's side in a pull request there, from `docs/ISLAND-LINK.md`. `C:\Projects\island` is for reading only. Much of the look, the numbers and some code come from island (MIT), so its names stay in the notes below.
 
 The owner works in Windows PowerShell, not WSL.
 
@@ -68,7 +70,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Bar look:** gradient from grey to near white (dark), grey to near black (light). Symbol: dark on the fill, dim on the track, full at 0, the sun orange from 95%. The volume bar shows the Bluetooth symbol when the output is a Bluetooth device (`bt` in the helper's `audio` message).
 - **Night light:** Windows ignores a record whose whole-second timestamp is not newer than its own, while the registry already says otherwise. `Night` writes at most once in 1.05 s, always the last wanted state, with max(now, last + 1). It also watches the key, so a change made elsewhere reaches the button. To test, compare with the "Turn on/off now" button in Windows Settings, not with the registry.
 - **Accent** (`settings/options.js`): `--accent` and `--on-accent`, used for everything that is on, switches, selected rows, main buttons and focus rings. Mono is the default. `accent()` shifts any colour until it has 4.5:1 on the tiles, and picks black or white to go on it. This replaces the older rules for "on" colours.
-- **Settings window** (`settings/`): `store.js` (defaults, checks, file), `window.js`, `settings.html` + `page.js` (island's look), `options.js` (buttons and accents, also used by the panel). It knows nothing of the panel; `main.js` gives it a `host`. For the port, move the folder and write island's `host`.
+- **Settings window** (`settings/`): `store.js` (defaults, checks, file), `window.js`, `settings.html` + `page.js` (island's look), `options.js` (buttons and accents, also used by the panel). It knows nothing of the panel; `main.js` gives it a `host`.
   - While it is open the panel stays open beside it, to show the changes. A click elsewhere or Esc closes both.
   - It is shown only after the page has drawn and reported its height; before that, the "shown" message is lost and the window stays blank.
   - Hotkeys need two of Ctrl, Alt and Shift, or one with an F key, so Ctrl+C can't be taken from every app. A taken one is refused and the old one stays.
@@ -76,11 +78,11 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Round buttons:** always four, from seven. The ones with `run` start something in `main.js` (`RUN`) after the panel is gone. Keep awake lasts until droplet quits.
 - **Start with Windows** has to register `electron.exe <project dir>` while unpackaged (`loginItem`), or it starts a bare Electron.
 
-## Connection events, and island's peeks (after the port)
+## Connection events, for island's peeks
 
 The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 5 s and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected".
 
-droplet does nothing with them (`main.js`, `case 'event'`), and **must not get a popup of its own**. In island they become small peeks: icon, name, Connected or Disconnected, following island's own rules for fullscreen and Do Not Disturb, with an on/off setting in island's settings.
+droplet shows nothing for them and **must not get a popup of its own**. In island they become small peeks: icon, name, Connected or Disconnected, following island's own rules for fullscreen and Do Not Disturb, with an on/off setting in island's settings.
 
 ## Run
 
@@ -92,7 +94,7 @@ Open panel.html in a browser to preview on mock data.
 
 ## Position and how it opens (built 2026-12-24)
 
-All of this is in the settings window (tray menu, or a right-click on the panel), later in island's settings.
+All of this is in the settings window (tray menu, or a right-click on the panel).
 
 | Taskbar | "Follow the taskbar" (default) | Main way to open |
 |---|---|---|

@@ -1,8 +1,8 @@
-# droplet
+# droplet by prahaar
 
 A macOS-style Control Center for Windows. It falls from the top of the screen as a water drop, splashes, and spreads into the panel. On close it pulls back into a drop and rises into the screen edge.
 
-Built for a future pull request to [island](https://github.com/yatinannam/island) (same stack: Electron, plus a C# helper compiled with the `csc.exe` that ships with Windows).
+It works alone, and links up with [island](https://github.com/yatinannam/island) when both are installed. Built with Electron and a small C# helper.
 
 ## What's in the panel
 
