@@ -2,7 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const { BUTTONS, ACCENTS, accent } = window.Options;
+  const { BUTTONS, buttonKeys, ACCENTS, accent } = window.Options;
   const api = window.settings;
   let p = null;         // the last payload
   let recording = false;
@@ -70,7 +70,7 @@
 
   let picked = null;
   let shown = '';
-  const order = () => [...p.values.buttons, ...Object.keys(BUTTONS).filter((b) => !p.values.buttons.includes(b))];
+  const order = () => [...p.values.buttons, ...buttonKeys(p.store).filter((b) => !p.values.buttons.includes(b))];
 
   function renderSlots() {
     const list = order();

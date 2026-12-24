@@ -10,8 +10,11 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
 const { execFile } = require('child_process');
 const path = require('path');
 const { Helper } = require('./helper');
+const edition = require('./edition');
 const { Store, goodKeys } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
+
+const STORE = edition.isStore();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -44,7 +47,7 @@ const SETTINGS_LINKS = {
   wifi: 'ms-settings:network-wifi',
   bluetooth: 'ms-settings:bluetooth',
   display: 'ms-settings:display',
-  nightlight: 'ms-settings:nightlight',
+  ...(STORE ? {} : { nightlight: 'ms-settings:nightlight' }),
   sound: 'ms-settings:sound',
   hotspot: 'ms-settings:network-mobilehotspot',
   location: 'ms-settings:privacy-location',
@@ -68,7 +71,7 @@ let entered = false;   // the cursor has been on the panel (or came from the hot
 let pinned = false;    // a password is being typed or a pairing question is open
 let spot = null;       // where the panel is in the window, for the page
 let taskbar = { autohide: true, edge: 'bottom', size: 48 }; // from the helper; size in pixels
-const store = new Store(app.getPath('userData'));
+const store = new Store(app.getPath('userData'), STORE);
 let settings = store.values;
 let settingsWin = null;
 let hotkeyTaken = false; // another app has our hotkey
@@ -184,7 +187,7 @@ const windowsAccent = () => '#' + systemPreferences.getAccentColor().slice(0, 6)
 function look() {
   return {
     dark: isDark(), glass: settings.look === 'glass' && !nativeTheme.prefersReducedTransparency, transparency: settings.transparency,
-    accent: settings.accent, windowsAccent: windowsAccent(), buttons: settings.buttons,
+    accent: settings.accent, windowsAccent: windowsAccent(), buttons: settings.buttons, store: STORE,
   };
 }
 
@@ -327,11 +330,21 @@ function tryKeys(keys) {
 // Windows starts it as electron.exe <project dir> while it is not packaged.
 const loginItem = () => ({ path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] });
 
+// In the Store package it is Windows' startup task, which the helper switches.
+let startupTask = '';
+const startsWithWindows = () => (STORE ? /^Enabled/.test(startupTask) : app.getLoginItemSettings(loginItem()).openAtLogin);
+function startWithWindows(on) {
+  if (!STORE) return app.setLoginItemSettings({ ...loginItem(), openAtLogin: on });
+  // Switched off in Windows: only Windows can switch it on again.
+  if (on && /^DisabledBy/.test(startupTask)) return shell.openExternal('ms-settings:startupapps');
+  return helper.send(`startup ${on ? 1 : 0}`);
+}
+
 function settingsPayload() {
   return {
-    values: settings, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
+    values: settings, store: STORE, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
     windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), hotkeyTaken,
-    startWithWindows: app.getLoginItemSettings(loginItem()).openAtLogin, version: require('./package.json').version,
+    startWithWindows: startsWithWindows(), version: require('./package.json').version,
   };
 }
 
@@ -362,7 +375,7 @@ settingsWin = new SettingsWindow({
       case 'hotZone': // back to the default choice, following the taskbar, when they agree
         return set({ hotZone: !!value === taskbar.autohide ? null : !!value });
       case 'startup':
-        app.setLoginItemSettings({ ...loginItem(), openAtLogin: !!value });
+        startWithWindows(!!value);
         return settingsWin.update();
       case 'reset': {
         const old = settings;
@@ -415,12 +428,13 @@ function buildTray() {
 }
 
 function startHelper() {
-  helper = new Helper();
+  helper = new Helper({ store: STORE });
   helper.on('message', (msg) => {
     switch (msg.type) {
       case 'down': return clicked();
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
+      case 'startup': startupTask = msg.state; settingsWin.update(); return;
       // Wi-Fi or a Bluetooth device came or went: { kind, name, connected }.
       // For island's peeks; droplet itself shows nothing (CLAUDE.md).
       case 'event': return;
@@ -430,6 +444,7 @@ function startHelper() {
   helper.on('error', (e) => console.error('helper:', e.message));
   helper.on('ready', () => {
     if (settings.winA) helper.send('wina 1');
+    if (STORE) helper.send('startup');
     if (state === 'open' || state === 'opening') { helper.send('mouse 1'); helper.send('watch 1'); helper.send('refresh'); }
   });
   helper.start();

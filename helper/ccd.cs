@@ -25,7 +25,9 @@
 //   bt yes [pin]   bt no   answer to a pairing question ({"type":"btask"})
 //   taskbar                where it is and whether it hides
 //   wina 1|0               take Win+A while 1 ({"type":"wina"})
-//   night 1|0   dark 1|0   hotspot 1|0
+//   hotspot 1|0
+//   night 1|0   dark 1|0   not in the Store edition (compiled with STORE)
+//   startup [1|0]          only there: Windows' startup task
 //   power efficiency|balanced|performance
 //   media play|next|prev
 
@@ -71,7 +73,9 @@ static class Program {
     reader.IsBackground = true;
     reader.Start();
     Dimmer.Start();
+#if !STORE
     SafeRun(Night.Start);
+#endif
     SafeRun(Wlan.Start);
     SafeRun(delegate () { Events.Wifi(Wlan.Current()); });
     Background(Bt.Start);
@@ -132,7 +136,11 @@ static class Program {
       case "refresh":
         SendAudio(true);
         SafeRun(SendPower);
+#if STORE
+        Background(Startup.Send);
+#else
         SafeRun(SendToggles);
+#endif
         Background(SendHotspot);
         SafeRun(SendRadios);
         SafeRun(Wlan.Send);
@@ -157,8 +165,12 @@ static class Program {
       case "device":
         if (p.Length > 1) { Audio.SetDefault(cmd.Substring(7).Trim()); SendAudio(true); }
         break;
+#if STORE
+      case "startup": Background(delegate () { if (p.Length > 1) Startup.Set(Flag(p, 1)); Startup.Send(); }); break;
+#else
       case "night": Night.Set(Flag(p, 1)); SendToggles(); break;
       case "dark": Theme.Set(Flag(p, 1)); SendToggles(); break;
+#endif
       case "hotspot": {
         bool on = Flag(p, 1);
         Background(delegate () { try { Hotspot.Set(on); } finally { SendHotspot(); } });
@@ -234,9 +246,11 @@ static class Program {
 
   static string Bool(bool? b) { return b.HasValue ? (b.Value ? "true" : "false") : "null"; }
 
+#if !STORE
   public static void SendToggles() {
     Write("{\"type\":\"toggles\",\"night\":" + Bool(Night.Get()) + ",\"dark\":" + Bool(Theme.IsDark()) + "}");
   }
+#endif
 
   // Nothing while it is still switching; the end of Set reports.
   static void SendHotspot() {
@@ -1542,6 +1556,31 @@ static class Power {
 
 // ---- night light, light/dark, hotspot -------------------------------------------
 
+#if STORE
+
+// ---- start with Windows, in the Store package ---------------------------------
+
+// The task in the package's manifest (store/extensions.xml). When the user has
+// switched it off in Windows, only they can switch it on again.
+static class Startup {
+  const string Id = "droplet";
+  static Windows.ApplicationModel.StartupTask Get() { return Program.Await(Windows.ApplicationModel.StartupTask.GetAsync(Id)); }
+
+  public static void Set(bool on) {
+    var t = Get();
+    if (on) Program.Await(t.RequestEnableAsync());
+    else t.Disable();
+  }
+
+  public static void Send() {
+    string state = "unavailable"; // not running from the package
+    try { state = Get().State.ToString(); } catch (Exception) { }
+    Program.Write("{\"type\":\"startup\",\"state\":" + Program.Str(state) + "}");
+  }
+}
+
+#else
+
 // Windows has no API for night light. Its state is a small record in the
 // registry that Windows watches; this writes it as Settings does.
 static class Night {
@@ -1650,6 +1689,8 @@ static class Theme {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint ms, out IntPtr result);
 }
+
+#endif
 
 static class Hotspot {
   static NetworkOperatorTetheringManager Manager() {

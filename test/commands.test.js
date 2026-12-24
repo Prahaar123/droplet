@@ -1,8 +1,8 @@
 // What the page may send to the helper.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { ALLOWED } = require('../helper');
-const ok = (s) => ALLOWED.some((re) => re.test(s));
+const { allowed } = require('../helper');
+const ok = (s) => allowed(s, false);
 
 test('the commands the page uses pass', () => {
   for (const s of ['vol 0.5', 'vol 1', 'mute 1', 'appvol 123 0.25', 'bright 40', 'mon 0 55', 'radio wifi 0', 'scan', 'wifi leave',
@@ -13,4 +13,10 @@ test('the commands the page uses pass', () => {
 test('anything else is dropped', () => {
   for (const s of ['', 'vol 2', 'vol 0.5\nmute 1', 'bright 40 & calc', 'wifi join zz', 'wifi join 4142 pass word', 'wifi join ' + '41'.repeat(33),
     'bt connect x', 'radio nfc 1', 'device C:\\x', 'exec calc', ' vol 1', 'power x']) assert.ok(!ok(s), JSON.stringify(s));
+});
+
+test('Dark mode and Night light do not exist in the Store edition, the startup task only there', () => {
+  for (const s of ['night 1', 'night 0', 'dark 1', 'dark 0']) { assert.ok(allowed(s, false), s); assert.ok(!allowed(s, true), s); }
+  for (const s of ['startup', 'startup 1', 'startup 0']) { assert.ok(!allowed(s, false), s); assert.ok(allowed(s, true), s); }
+  assert.ok(allowed('hotspot 1', true));
 });

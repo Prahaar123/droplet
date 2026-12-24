@@ -803,8 +803,14 @@
     const a = accent(l.accent, l.dark, l.windowsAccent);
     document.body.style.setProperty('--accent', a.color);
     document.body.style.setProperty('--on-accent', a.on);
+    if (l.store) displayButton();
     glass.setConfig({ dark: l.dark, glass: l.glass, transparency: l.transparency });
     buildOrbs(l.buttons);
+  }
+
+  // The Store edition has no Dark mode: that place opens the Display page.
+  function displayButton() {
+    setHtml($('#side-bright'), '<button class="orb" data-go="display" aria-label="Display"><svg viewBox="0 0 24 24"><path d="M4.500 4h15A1.500 1.500 0 0 1 21 5.500v10a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 15.500v-10A1.500 1.500 0 0 1 4.500 4zM8.500 20.500h7M12 17v3.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><span class="olabel" aria-hidden="true">Display</span>');
   }
 
   // Where main put the window, and which edge the drop comes from.
@@ -972,7 +978,7 @@
     }
     // ?accent=blue&buttons=awake,lock,calc,snip&transparency=40&glass
     const q = new URLSearchParams(location.search);
-    const look = () => ({ dark, glass: isGlass, transparency: Number(q.get('transparency') || 70), accent: q.get('accent') || 'mono', windowsAccent: '#0078d4', buttons: (q.get('buttons') || 'power,night,hotspot,snip').split(',') });
+    const look = () => ({ dark, glass: isGlass, transparency: Number(q.get('transparency') || 70), accent: q.get('accent') || 'mono', windowsAccent: '#0078d4', buttons: (q.get('buttons') || window.Options.defaultButtons(q.has('store')).join()).split(','), store: q.has('store') });
     function retheme() { emit('theme', look()); capture(); }
     api.toggle = () => {
       if (isOpen) return api.close();

@@ -3,14 +3,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BUTTONS, ACCENTS } = require('./options');
+const { ACCENTS, buttonKeys, defaultButtons } = require('./options');
 
 const DEFAULTS = {
   look: 'solid',
   transparency: 70,    // 0..100, how see-through the glass is
   theme: 'auto',       // 'auto' follows the taskbar
   accent: 'mono',
-  buttons: ['power', 'night', 'hotspot', 'snip'],
+  buttons: defaultButtons(false),
   position: 'auto',    // follows the taskbar
   hotkey: true,
   keys: 'Ctrl+Alt+C',
@@ -36,8 +36,8 @@ function goodKeys(s) {
   return mods.length > 1 || (/^F\d/.test(m[2]) && s !== 'Alt+F4');
 }
 
-function clean(raw) {
-  const out = { ...DEFAULTS, buttons: [...DEFAULTS.buttons] };
+function clean(raw, store = false) {
+  const out = { ...DEFAULTS, buttons: defaultButtons(store) };
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(raw[k])) out[k] = raw[k];
   for (const k of ['hotkey', 'trayClick', 'winA', 'hotZone']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
@@ -45,16 +45,17 @@ function clean(raw) {
   if (goodKeys(raw.keys)) out.keys = raw.keys;
   if (Array.isArray(raw.buttons)) {
     // Always four different ones: gaps are filled with the first ones left.
-    const known = [...new Set(raw.buttons)].filter((b) => typeof b === 'string' && Object.hasOwn(BUTTONS, b));
-    out.buttons = [...new Set([...known, ...DEFAULTS.buttons])].slice(0, 4);
+    const known = raw.buttons.filter((b) => buttonKeys(store).includes(b));
+    out.buttons = [...new Set([...known, ...defaultButtons(store)])].slice(0, 4);
   }
   return out;
 }
 
 class Store {
-  constructor(dir) {
+  constructor(dir, store = false) {
+    this.clean = (raw) => clean(raw, store);
     this.file = path.join(dir, 'settings.json');
-    this.values = clean(null);
+    this.values = this.clean(null);
     this.timer = null;
   }
 
@@ -65,12 +66,12 @@ class Store {
     } catch (e) {
       if (e.code !== 'ENOENT') console.error('settings: using the defaults,', e.message);
     }
-    return (this.values = clean(raw));
+    return (this.values = this.clean(raw));
   }
 
   // A bad value in the patch leaves the old one, not the default.
   update(patch) {
-    const next = clean({ ...this.values, ...patch });
+    const next = this.clean({ ...this.values, ...patch });
     for (const k of Object.keys(patch)) if (k in next && k !== 'hotZone' && k !== 'transparency' && k !== 'buttons' && next[k] !== patch[k]) next[k] = this.values[k];
     this.values = next;
     clearTimeout(this.timer);
@@ -79,7 +80,7 @@ class Store {
   }
 
   reset() {
-    this.values = clean(null);
+    this.values = this.clean(null);
     this.save();
     return this.values;
   }

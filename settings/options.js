@@ -3,15 +3,19 @@
 
 (function (root) {
   // `run`: main starts it once the panel is closed. The others are switches.
+  // `store: false`: not in the Microsoft Store edition (edition.js).
   const BUTTONS = {
     power: { name: 'Power mode', icon: '<svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>' },
-    night: { name: 'Night light', icon: '<svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg>' },
+    night: { name: 'Night light', store: false, icon: '<svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.5 13.9A9 9 0 0 1 14.5 3z"/></svg>' },
     hotspot: { name: 'Hotspot', icon: '<svg viewBox="0 0 24 24"><path d="M12 10.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM7.4 16.6a6.5 6.5 0 0 1 0-8.2l1.3 1.1a4.8 4.8 0 0 0 0 6zm9.2 0-1.3-1.1a4.8 4.8 0 0 0 0-6l1.3-1.1a6.5 6.5 0 0 1 0 8.2zM4.7 19a10 10 0 0 1 0-13l1.3 1.1a8.2 8.2 0 0 0 0 10.8zm14.6 0L18 17.9a8.2 8.2 0 0 0 0-10.8L19.3 6a10 10 0 0 1 0 13z"/></svg>' },
     snip: { name: 'Screen snip', run: true, icon: '<svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3v2H5v3zm13-5h3a2 2 0 0 1 2 2v3h-2V5h-3zM5 16v3h3v2H5a2 2 0 0 1-2-2v-3zm14 0h2v3a2 2 0 0 1-2 2h-3v-2h3zM12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>' },
     awake: { name: 'Keep awake', icon: '<svg viewBox="0 0 24 24"><path d="M4 8h13v1h1.500a3.500 3.500 0 0 1 0 7h-1.900A6 6 0 0 1 11 20h-1a6 6 0 0 1-6-6zm13 3v3h1.500a1.500 1.500 0 0 0 0-3zM7 2.500h1.800V6H7zm4.200 0H13V6h-1.800z"/></svg>' },
     lock: { name: 'Lock PC', run: true, icon: '<svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2h.5A1.500 1.500 0 0 1 19 11.500v8a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19.500v-8A1.500 1.500 0 0 1 6.500 10zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>' },
     calc: { name: 'Calculator', run: true, icon: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7 2.500h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM7.500 5v4h9V5zm0 6.500v2h2v-2zm3.500 0v2h2v-2zm3.500 0v2h2v-2zm-7 4.500v2h2v-2zm3.500 0v2h2v-2zm3.500 0v2h2v-2z"/></svg>' },
   };
+
+  const buttonKeys = (store) => Object.keys(BUTTONS).filter((k) => !store || BUTTONS[k].store !== false);
+  const defaultButtons = (store) => ['power', store ? 'awake' : 'night', 'hotspot', 'snip'];
 
   // [on dark, on light]. Windows' accent has no fixed colour.
   const ACCENTS = {
@@ -42,7 +46,7 @@
     return { color: c, on: contrast(c, '#ffffff') >= 4.5 ? '#ffffff' : '#141416' };
   }
 
-  const api = { BUTTONS, ACCENTS, accent, contrast };
+  const api = { BUTTONS, buttonKeys, defaultButtons, ACCENTS, accent, contrast };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Options = api;
 })(typeof self !== 'undefined' ? self : this);

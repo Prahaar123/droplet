@@ -10,25 +10,28 @@ const readline = require('readline');
 
 const SRC = path.join(__dirname, 'ccd.cs');
 const BIN_DIR = path.join(__dirname, 'bin');
-const EXE = path.join(BIN_DIR, 'ccd.exe');
+// The Store edition's helper is compiled without what that edition leaves out.
+const exeFor = (store) => path.join(BIN_DIR, store ? 'ccd-store.exe' : 'ccd.exe');
 const WINDIR = process.env.WINDIR || 'C:\\Windows';
 const FW = path.join(WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const WINMD = path.join(WINDIR, 'System32', 'WinMetadata');
 
-function needsBuild() {
+function needsBuild(exe) {
   try {
-    return fs.statSync(EXE).mtimeMs < fs.statSync(SRC).mtimeMs;
+    return fs.statSync(exe).mtimeMs < fs.statSync(SRC).mtimeMs;
   } catch {
     return true;
   }
 }
 
-function build() {
+function build(store = false) {
+  const exe = exeFor(store);
   return new Promise((resolve, reject) => {
-    if (!needsBuild()) return resolve(EXE);
+    if (!needsBuild(exe)) return resolve(exe);
     fs.mkdirSync(BIN_DIR, { recursive: true });
     const args = [
-      '/nologo', '/optimize+', '/target:exe', '/platform:x64', `/out:${EXE}`,
+      '/nologo', '/optimize+', '/target:exe', '/platform:x64', `/out:${exe}`,
+      ...(store ? ['/define:STORE', `/r:${path.join(WINMD, 'Windows.ApplicationModel.winmd')}`] : []),
       `/r:${path.join(FW, 'System.Runtime.dll')}`,
       `/r:${path.join(FW, 'System.Runtime.InteropServices.WindowsRuntime.dll')}`,
       `/r:${path.join(FW, 'System.Management.dll')}`,
@@ -39,7 +42,7 @@ function build() {
     ];
     execFile(path.join(FW, 'csc.exe'), args, { windowsHide: true }, (err, stdout) => {
       if (err) reject(new Error(`csc failed: ${stdout || err.message}`));
-      else resolve(EXE);
+      else resolve(exe);
     });
   });
 }
@@ -68,14 +71,18 @@ const ALLOWED = [
   /^bt no$/,
   /^taskbar$/,
   /^wina [01]$/,
-  /^(night|dark|hotspot) [01]$/,
+  /^hotspot [01]$/,
   /^power (efficiency|balanced|performance)$/,
   /^media (play|next|prev)$/,
 ];
+const GITHUB_ONLY = [/^(night|dark) [01]$/];
+const STORE_ONLY = [/^startup( [01])?$/]; // Windows' startup task
+const allowed = (cmd, store) => [...ALLOWED, ...(store ? STORE_ONLY : GITHUB_ONLY)].some((re) => re.test(cmd));
 
 class Helper extends EventEmitter {
-  constructor() {
+  constructor({ store = false } = {}) {
     super();
+    this.store = store;
     this.proc = null;
     this.restarts = 0;
     this.stopped = false;
@@ -84,7 +91,7 @@ class Helper extends EventEmitter {
   async start() {
     let exe;
     try {
-      exe = await build();
+      exe = await build(this.store);
     } catch (e) {
       this.emit('error', e);
       return;
@@ -112,7 +119,7 @@ class Helper extends EventEmitter {
   }
 
   send(cmd) {
-    if (!ALLOWED.some((re) => re.test(cmd))) return false;
+    if (!allowed(cmd, this.store)) return false;
     if (!this.proc) return false;
     this.proc.stdin.write(cmd + '\n');
     return true;
@@ -124,4 +131,4 @@ class Helper extends EventEmitter {
   }
 }
 
-module.exports = { Helper, build, ALLOWED };
+module.exports = { Helper, build, allowed };
