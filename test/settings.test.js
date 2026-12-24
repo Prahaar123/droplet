@@ -1,0 +1,54 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Store, DEFAULTS, clean, goodKeys } = require('../settings/store');
+
+test('anything that is not a settings object gives the defaults', () => {
+  for (const raw of [null, undefined, [], 'x', 5, true]) assert.deepStrictEqual(clean(raw), DEFAULTS);
+});
+
+test('each bad value falls back alone, unknown ones are dropped', () => {
+  const v = clean({ look: 'x', theme: 1, accent: '__proto__', hotkey: 'yes', transparency: '70', keys: 'Ctrl+C', hotZone: 'on', position: 'top-left', evil: 1 });
+  assert.deepStrictEqual(v, { ...DEFAULTS, position: 'top-left' });
+});
+
+test('there are always four different buttons', () => {
+  assert.deepStrictEqual(clean({ buttons: ['calc', 'calc', 'nope', 'toString', 3] }).buttons, ['calc', 'power', 'night', 'hotspot']);
+  assert.deepStrictEqual(clean({ buttons: [] }).buttons, DEFAULTS.buttons);
+  assert.deepStrictEqual(clean({ buttons: ['lock', 'calc', 'awake', 'snip', 'power'] }).buttons, ['lock', 'calc', 'awake', 'snip']);
+});
+
+test('the defaults are never changed by a caller', () => {
+  clean(null).buttons.push('x');
+  assert.strictEqual(DEFAULTS.buttons.length, 4);
+});
+
+test('transparency stays in range', () => {
+  assert.deepStrictEqual([-5, 1e9, 33.4, NaN].map((t) => clean({ transparency: t }).transparency), [0, 100, 33, 70]);
+});
+
+test('hotkeys cannot take everyday shortcuts', () => {
+  for (const k of ['Ctrl+Alt+C', 'Ctrl+Shift+Space', 'Ctrl+F5', 'Alt+Shift+9']) assert.ok(goodKeys(k), k);
+  for (const k of ['Ctrl+C', 'Shift+A', 'Alt+F4', 'Ctrl+Ctrl+A', 'A', 'Ctrl+Alt+', 'Shift+F5', 'Meta+A', 5, null]) assert.ok(!goodKeys(k), String(k));
+});
+
+test('a bad value in a change keeps the old one; the file survives a round trip and garbage', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droplet-'));
+  try {
+    const a = new Store(dir);
+    a.load();
+    a.update({ theme: 'dark', keys: 'Ctrl+Shift+K', hotZone: false });
+    a.update({ theme: 'zzz', keys: 'A' });
+    a.flush();
+    const b = new Store(dir).load();
+    assert.deepStrictEqual([b.theme, b.keys, b.hotZone], ['dark', 'Ctrl+Shift+K', false]);
+    fs.writeFileSync(a.file, '{broken');
+    const { error } = console;
+    console.error = () => {};
+    try { assert.deepStrictEqual(new Store(dir).load(), DEFAULTS); } finally { console.error = error; }
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
