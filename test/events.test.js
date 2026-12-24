@@ -39,16 +39,25 @@ test('no island: nothing happens; island: one line of JSON per event', async (t)
   }
 });
 
-// The real Events class, with test/events.cs as the program around it.
-test('off and on again gives both events, a short drop gives none', async (t) => {
+// The real Wlan and Events classes, with test/events.cs as the program around them.
+test('asked for: at once; a drop after 0.5 s; connected after 0.2 s, once', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droplet-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const exe = await build(false, path.join(dir, 'events.exe'), [path.join(__dirname, 'events.cs'), '/main:EventsTest']);
   const out = await new Promise((resolve) => { execFile(exe, [], { env: { ...process.env, ISLAND_PIPE: `${PIPE}-none` } }, (_e, o) => resolve(o)); });
-  const all = out.trim().split('\n').map((l) => JSON.parse(l)).map((m) => `${m.name} ${m.connected ? 'on' : 'off'}`);
-  const of = (...names) => all.filter((l) => names.includes(l.split(' ')[0]));
-  assert.deepStrictEqual(of('Home_5G', 'Library_WiFi'), ['Home_5G off', 'Home_5G on', 'Library_WiFi on'], 'Wi-Fi off and on, then another network');
-  assert.deepStrictEqual(of('Headphones'), ['Headphones off', 'Headphones on']);
-  assert.deepStrictEqual(of('Blip'), [], 'back within the second');
-  assert.deepStrictEqual(of('Speaker'), ['Speaker off'], 'stays off');
+  const all = out.trim().split('\n').map((l) => { const at = l.indexOf(' '); return { ms: Number(l.slice(0, at)), ...JSON.parse(l.slice(at)) }; });
+  // [event, the delay it should have]; later is only the PC being busy.
+  const check = (list, want, what) => {
+    assert.deepStrictEqual(list.map((e) => `${e.name} ${e.connected ? 'on' : 'off'}`), want.map((w) => w[0]), what);
+    list.forEach((e, i) => assert.ok(e.ms >= want[i][1] - 20 && e.ms < want[i][1] + 150, `${what}: ${want[i][0]} after ${e.ms} ms`));
+  };
+  const off = (ms) => ['Home_5G off', ms], on = ['Home_5G on', 200];
+  check(all.filter((e) => e.kind === 'wifi'), [off(0), on, off(0), on, off(500), on, ['Library_WiFi on', 200]],
+    'Wi-Fi: ended by Windows twice, lost once, lost and back in time, then another network');
+  const bt = (name, want) => check(all.filter((e) => e.kind === 'bt' && e.name === name), want.map(([w, ms]) => [`${name} ${w}`, ms]), name);
+  bt('Asked', [['off', 0]]);
+  bt('Drop', [['off', 500], ['on', 200]]);
+  bt('Held', [['off', 0]]);
+  bt('New', [['on', 200], ['off', 0]]);
+  for (const name of ['Blip', 'Flap', 'Radio1', 'Radio2']) bt(name, [['off', 0]]); // only the radio ended them
 });

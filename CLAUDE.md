@@ -91,7 +91,13 @@ Where this differs from the section above, this wins. Later rounds below win ove
 
 ## Connection events, for island's peeks
 
-The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 1.5 s (the owner wants to see Wi-Fi switched off and on; 5 s hid it) and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected" if it is that quick.
+The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. The owner wants them fast:
+
+- **On purpose: at once.** Radio off (`Radio.StateChanged`), Wi-Fi ended by Windows, a device disconnected or removed in droplet (`Leaving`). Wi-Fi is told by notification 20, "disconnecting", which comes 0.5 s before 21, "disconnected". Don't look for the reason in the notification: it is always 0. The WLAN-AutoConfig log has the real one but is up to 1 s late.
+- **Any other drop: 0.5 s,** forgotten if the link returns. That includes a Bluetooth disconnect made in Windows Settings: Windows gives no reason.
+- **Connected: 0.2 s,** once per connection. While its radio goes off, Windows first reports Bluetooth devices as connected, so the device itself is asked too (`Bt.Agrees`).
+- Changing networks from droplet gives only the new "connected"; from Windows' list it can give both.
+- Events come straight from the notifications. The 120 and 150 ms waits and the slow listing are only for the panel's lists: keep events out of those loops.
 
 It also sends them to island's named pipe (`Island` in `ccd.cs`), with islandctl's checks: same Windows user, identification level only. No island, no message. `docs/ISLAND-LINK.md` is the exact spec; change it together with the code. `ccd.exe --test-event wifi|bt <name> 1|0` sends one by hand. Island 1.1.0 ignores them until its side is made.
 

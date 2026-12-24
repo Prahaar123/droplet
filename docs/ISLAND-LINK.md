@@ -44,9 +44,13 @@ Unknown extra fields MUST be ignored.
 ### When one is sent
 
 - Not for what is already connected when droplet starts.
-- Connected: after the link has held for 0.7 s.
-- Disconnected: after 1.5 s, and not at all if the link is back by then (5 s in droplet 1.0.0). So switching Wi-Fi off and on gives a "disconnected" and then a "connected", often only a few seconds apart. Both are meant to be seen.
-- Moving from one network to another gives only the "connected" of the new one, unless it takes longer than 1.5 s.
+- Connected: after the link has held for 0.2 s, and once per connection: not again until its "disconnected" has been sent.
+- Disconnected on purpose: at once. That is Wi-Fi or Bluetooth switched off (in droplet, in Windows or with airplane mode), Wi-Fi disconnected in droplet or in Windows, and a Bluetooth device disconnected or removed in droplet.
+- Any other disconnect: after 0.5 s, and not at all if the link is back by then. A Bluetooth device disconnected in Windows' own settings, or switched off itself, is here too: Windows does not say why it went.
+- So switching Wi-Fi off and on gives a "disconnected" and then a "connected", often only a few seconds apart. Both are meant to be seen.
+- Moving to another network from droplet gives only the "connected" of the new one, unless there is no link for more than 0.5 s. From Windows' own list it can give both: when Windows starts to disconnect it does not say that another network follows.
+
+droplet 1.0.0 waited 5 s and 0.7 s. Measured on one PC in 1.0.1, from Windows' own notification to the line in the pipe: Wi-Fi disconnected on purpose under 20 ms, Bluetooth switched off 2 ms, Wi-Fi connected about 0.21 s, Bluetooth connected about 0.27 s.
 
 ### What island has to change
 

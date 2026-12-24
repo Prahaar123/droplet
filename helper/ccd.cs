@@ -87,6 +87,7 @@ static class Program {
     SafeRun(Wlan.Start);
     SafeRun(delegate () { Events.Wifi(Wlan.Current()); });
     Background(Bt.Start);
+    Background(Radios.Start);
     SafeRun(SendTaskbar);
 
     while (!queue.IsCompleted) {
@@ -779,6 +780,19 @@ static class Monitors {
 
 static class Radios {
   static bool asked = false;
+  static readonly List<Radio> watched = new List<Radio>(); // kept, or they stop reporting
+
+  // Switched off here, in Windows or with airplane mode: every link has ended.
+  public static void Start() {
+    foreach (var r in Program.Await(Radio.GetRadiosAsync())) {
+      if (r.Kind != RadioKind.WiFi && r.Kind != RadioKind.Bluetooth) continue;
+      watched.Add(r);
+      r.StateChanged += delegate (Radio s, object e) {
+        if (s.State == RadioState.On || s.State == RadioState.Unknown) return;
+        if (s.Kind == RadioKind.WiFi) Events.RadioOff("wifi"); else Bt.RadioOff();
+      };
+    }
+  }
 
   static Radio Find(RadioKind kind) {
     foreach (var r in Program.Await(Radio.GetRadiosAsync())) if (r.Kind == kind) return r;
@@ -845,7 +859,7 @@ static class Wlan {
     }
   }
 
-  // Runs on Windows' thread: only take notes.
+  // Runs on Windows' thread: only take notes, and tell Events, which does not wait.
   static void Notified(IntPtr data, IntPtr ctx) {
     try {
       if (Marshal.ReadInt32(data) != ACM) return;
@@ -855,17 +869,36 @@ static class Wlan {
         string id = Ssid(At(p, 516));
         lock (gate) if (joining != null && id == joining) { reason = (uint)Marshal.ReadInt32(p, 560); done.Set(); }
       }
+      if ((code == 10 || code == 20 || code == 21) && hasIface && (Guid)Marshal.PtrToStructure(At(data, 8), typeof(Guid)) == iface && Marshal.ReadInt32(data, 24) >= 564) {
+        IntPtr p = Marshal.ReadIntPtr(data, 32);
+        // 20, "disconnecting": Windows ends the link itself, because it was asked
+        // to or the radio goes off, and says so half a second before it is done
+        // (measured). A link that is lost is just gone: 21. The notification's
+        // own reason code is always 0 here, and the WLAN-AutoConfig log, which
+        // has the real one, is up to a second late.
+        // Not while droplet joins another network: then that is the news.
+        if (code == 20) { bool other; lock (gate) other = joining != null; if (!other) Events.Wifi(null, true); }
+        else if (code == 21) Events.Wifi(null);
+        else if (Marshal.ReadInt32(p, 560) == 0) Events.Wifi(Name(Ssid(At(p, 516))));
+      }
+      if (code == 13 || code == 14) adapters = true;
       // scan done, scan failed, connected, failed, adapter came or went, profiles changed, disconnected
       if (code == 7 || code == 8 || code == 10 || code == 11 || code == 13 || code == 14 || code == 15 || code == 21) changed.Set();
     } catch (Exception) { }
   }
 
+  static volatile bool adapters;
+
+  // For the panel's list.
   static void Loop() {
     while (true) {
       changed.WaitOne();
       Thread.Sleep(120); // they come in bursts
       changed.Reset();
-      Program.SafeRun(delegate () { Open(); Events.Wifi(Current()); });
+      bool look = adapters;
+      adapters = false;
+      // Connecting was told by Notified. An adapter that came or went may not say so.
+      Program.SafeRun(delegate () { Open(); if (look) Events.Wifi(Current()); });
       if (Program.Watching) Program.SafeRun(Send);
     }
   }
@@ -1122,36 +1155,63 @@ static class Wlan {
 }
 
 // Tells when Wi-Fi or a Bluetooth device connects or disconnects, for island's
-// peeks. Whatever is there at the start is not news, and neither is a link that
-// drops and comes back within a few seconds.
+// peeks. Whatever is there at the start is not news. Called straight from
+// Windows' notifications, so nothing here may block.
+//
+// A disconnect somebody asked for is told at once. A link that just went away
+// may be back in a moment: it gets DROP_MS, and CONNECT_MS weeds out links that
+// do not hold. A connection is told once, until its end has been told.
 static class Events {
-  const int DROP_MS = 1500, CONNECT_MS = 700;
-  class Link { public string told, now, name; public int turn; public Timer timer; } // timer: kept, or the GC could stop it
+  const int DROP_MS = 500, CONNECT_MS = 200;
+  class Link { public string kind, told, now, name; public int turn; public Timer timer; } // timer: kept, or the GC could stop it
   static readonly Dictionary<string, Link> links = new Dictionary<string, Link>();
 
-  public static void Wifi(string ssid) { Set("wifi", "wifi", ssid, ssid); }
-  public static void Bt(string id, string name, bool connected) { Set("bt", "bt" + id, name, connected ? name : null); }
+  public static void Wifi(string ssid, bool asked = false) { Set("wifi", "wifi", ssid, ssid, asked, false); }
+  // `late`: seen for the first time after the start, so being connected is news.
+  public static void Bt(string id, string name, bool connected, bool asked = false, bool late = false) { Set("bt", "bt" + id, name, connected ? name : null, asked, late); }
+
+  // The radio is off: so are all its links.
+  public static void RadioOff(string kind) {
+    var keys = new List<string>();
+    lock (links) foreach (var l in links) if (l.Value.kind == kind) keys.Add(l.Key);
+    foreach (var key in keys) Set(kind, key, null, null, true, false);
+  }
 
   // `now` is what the link is connected to, null for nothing.
-  static void Set(string kind, string key, string name, string now) {
-    int turn;
-    Link l;
+  static void Set(string kind, string key, string name, string now, bool asked, bool late) {
     lock (links) {
-      if (!links.TryGetValue(key, out l)) { links[key] = new Link { told = now, now = now, name = name }; return; }
-      if (name != null) l.name = name;
-      if (l.now == now) return;
-      l.now = now;
-      turn = ++l.turn;
-    }
-    l.timer = new Timer(delegate {
-      string was, isNow;
-      lock (links) {
-        if (l.turn != turn || l.told == l.now) return;
-        was = l.told; isNow = l.now; l.told = l.now;
+      Link l;
+      string id = key.Substring(kind.Length);
+      if (!links.TryGetValue(key, out l)) {
+        links[key] = l = new Link { kind = kind, told = late ? null : now, now = late ? null : now, name = name };
+        if (!late) return;
       }
-      Program.Write("{\"type\":\"event\",\"kind\":\"" + kind + "\",\"name\":" + Program.Str(isNow ?? was) + ",\"connected\":" + (isNow != null ? "true" : "false") + "}");
-      Program.SafeRun(delegate () { Island.Send(kind, isNow ?? was, isNow != null); });
-    }, null, now == null ? DROP_MS : CONNECT_MS, Timeout.Infinite);
+      if (name != null) l.name = name;
+      // Asked for, and still being held back: now it can go.
+      if (l.now == now && !(asked && now == null && l.told != null)) return;
+      l.now = now;
+      int turn = ++l.turn;
+      if (l.timer != null) l.timer.Dispose();
+      l.timer = new Timer(delegate { Tell(l, id, turn, 0); }, null, now != null ? CONNECT_MS : asked ? 0 : DROP_MS, Timeout.Infinite);
+    }
+  }
+
+  static void Tell(Link l, string id, int turn, int tries) {
+    string was, now;
+    // While the Bluetooth radio goes off, Windows first calls its devices
+    // connected once more. The device itself knows better: ask it, for up to 1 s.
+    bool bt;
+    lock (links) { if (l.turn != turn || l.told == l.now) return; bt = l.kind == "bt" && l.now != null; }
+    if (bt && tries < 5 && !global::Bt.Agrees(id)) {
+      lock (links) if (l.turn == turn) l.timer = new Timer(delegate { Tell(l, id, turn, tries + 1); }, null, CONNECT_MS, Timeout.Infinite);
+      return;
+    }
+    lock (links) {
+      if (l.turn != turn || l.told == l.now) return;
+      was = l.told; now = l.now; l.told = l.now;
+    }
+    Program.Write("{\"type\":\"event\",\"kind\":\"" + l.kind + "\",\"name\":" + Program.Str(now ?? was) + ",\"connected\":" + (now != null ? "true" : "false") + "}");
+    Program.SafeRun(delegate () { Island.Send(l.kind, now ?? was, now != null); });
   }
 }
 
@@ -1245,33 +1305,106 @@ static class Bt {
   static readonly List<DeviceWatcher> paired = new List<DeviceWatcher>(); // kept alive
   static readonly object gate = new object();
 
+  // The paired devices as the watchers tell them, one entry per address and kind.
+  class Aep { public string aep, id, name; public bool connected; }
+  static readonly List<Aep> known = new List<Aep>();
+  static readonly Dictionary<string, int> leaving = new Dictionary<string, int>(); // disconnected from here: id, when
+  static List<string> told = new List<string>();
+  static int starting = 2; // watchers still listing what was there before
+  static bool ready;
+
   // Follows the paired devices: added, removed, connected, disconnected.
   public static void Start() {
     foreach (var sel in Selectors(true)) {
       var w = DeviceInformation.CreateWatcher(sel, Props, DeviceInformationKind.AssociationEndpoint);
-      w.Added += delegate { changed.Set(); };
-      w.Updated += delegate { changed.Set(); };
-      w.Removed += delegate { changed.Set(); };
+      w.Added += delegate (DeviceWatcher s, DeviceInformation d) {
+        string id = AddressOf(d);
+        if (id != null && !string.IsNullOrEmpty(d.Name))
+          Change(delegate () { known.RemoveAll(delegate (Aep a) { return a.aep == d.Id; }); known.Add(new Aep { aep = d.Id, id = id, name = d.Name, connected = On(d.Properties) == true }); });
+        changed.Set();
+      };
+      w.Updated += delegate (DeviceWatcher s, DeviceInformationUpdate d) {
+        bool? on = On(d.Properties);
+        if (on.HasValue) Change(delegate () { foreach (var a in known) if (a.aep == d.Id) a.connected = on.Value; });
+        changed.Set();
+      };
+      w.Removed += delegate (DeviceWatcher s, DeviceInformationUpdate d) {
+        Change(delegate () { known.RemoveAll(delegate (Aep a) { return a.aep == d.Id; }); });
+        changed.Set();
+      };
+      w.EnumerationCompleted += delegate { Change(delegate () { if (--starting == 0) ready = true; }); };
       paired.Add(w);
       w.Start();
     }
+    // For the panel's list.
     while (true) {
       changed.WaitOne();
       Thread.Sleep(150);
       changed.Reset();
-      Program.SafeRun(delegate () {
-        var list = Paired();
-        foreach (var d in list) Events.Bt(d.id, d.name, d.connected);
-        if (Program.Watching) Send(list);
-      });
+      if (Program.Watching) Program.SafeRun(Send);
     }
   }
+
+  static bool? On(IReadOnlyDictionary<string, object> props) {
+    object v;
+    return props.TryGetValue(Linked, out v) && v is bool ? (bool?)(bool)v : null;
+  }
+
+  // Takes a change over and tells Events right away. The first time is the list
+  // of what is there, which is not news.
+  static void Change(Action a) {
+    lock (known) {
+      bool late = ready;
+      a();
+      if (!ready) return;
+      var ids = new List<string>();
+      foreach (var d in Merge(known)) {
+        ids.Add(d.id);
+        Events.Bt(d.id, d.name, d.connected, !d.connected && Left(d.id), late);
+      }
+      foreach (var id in told) if (!ids.Contains(id)) Events.Bt(id, null, false, true); // removed
+      told = ids;
+    }
+  }
+
+  public static void RadioOff() {
+    lock (known) foreach (var a in known) a.connected = false;
+    Events.RadioOff("bt");
+  }
+
+  // Whether the device itself says it is connected, not only the list. True when
+  // it can't be asked: then the list has the last word.
+  public static bool Agrees(string id) {
+    var all = new List<string>();
+    lock (known) foreach (var d in Merge(known)) if (d.id == id) foreach (var a in known) if (a.connected && (a.id == id || a.name == d.name)) all.Add(a.aep);
+    if (all.Count == 0) return true;
+    foreach (var aep in all)
+      try {
+        if (aep.StartsWith("BluetoothLE")) { using (var d = Program.Await(BluetoothLEDevice.FromIdAsync(aep), 1000)) if (d == null || d.ConnectionStatus == BluetoothConnectionStatus.Connected) return true; }
+        else using (var d = Program.Await(BluetoothDevice.FromIdAsync(aep), 1000)) if (d == null || d.ConnectionStatus == BluetoothConnectionStatus.Connected) return true;
+      } catch (Exception) { return true; }
+    return false;
+  }
+
+  static void Leaving(string id) { lock (leaving) leaving[id] = Environment.TickCount; }
+  static bool Left(string id) { int at; lock (leaving) return leaving.TryGetValue(id, out at) && Environment.TickCount - at < 15000; }
 
   static string[] Selectors(bool isPaired) {
     return new[] { BluetoothDevice.GetDeviceSelectorFromPairingState(isPaired), BluetoothLEDevice.GetDeviceSelectorFromPairingState(isPaired) };
   }
 
-  // Paired devices, one per address: dual-mode devices are in both lists.
+  // One per device: dual-mode ones are listed twice, by address or by name.
+  static List<Dev> Merge(List<Aep> all) {
+    var list = new List<Dev>();
+    foreach (var a in all) {
+      var dev = list.Find(delegate (Dev x) { return x.id == a.id || x.name == a.name; });
+      if (dev == null) { dev = new Dev { id = a.id, name = a.name }; list.Add(dev); }
+      if (a.connected) dev.connected = true;
+    }
+    return list;
+  }
+
+  // The same, asked from Windows now, with what the panel needs.
   static List<Dev> Paired() {
     var list = new List<Dev>();
     foreach (var sel in Selectors(true))
@@ -1317,6 +1450,7 @@ static class Bt {
     var d = Find(id);
     if (d == null || !BtAudio.Can(d.container)) { Result(op, id, "failed", "not possible"); return; }
     Result(op, id, "busy");
+    if (on) lock (leaving) leaving.Remove(id); else Leaving(id); // before: it can be quick
     BtAudio.Send(d.container, on);
     if (!on) { Thread.Sleep(400); DropLink(id); }
     var sw = Stopwatch.StartNew();
@@ -1350,6 +1484,7 @@ static class Bt {
     var d = Find(id);
     if (d == null) return;
     Result("remove", id, "busy");
+    Leaving(id);
     bool ok = true;
     foreach (var aep in d.aeps) {
       var r = Program.Await(Info(aep).Pairing.UnpairAsync(), 20000);
