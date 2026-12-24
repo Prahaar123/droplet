@@ -8,6 +8,7 @@
 
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
+const { keepIn } = require('../link');
 
 const W = 380;
 const MARGIN = 12;
@@ -22,6 +23,7 @@ class SettingsWindow {
     this.hideTimer = null;
     this.ready = false;  // the page is drawn and has said how tall it is
     this.wanted = false; // to be shown as soon as it is
+    this.at = null;      // where a link wants it, for the next show
     const mine = (e) => this.win && !this.win.isDestroyed() && e.sender === this.win.webContents;
     ipcMain.handle('cc-settings-get', (e) => (mine(e) ? host.payload() : null));
     ipcMain.on('cc-settings-set', (e, patch) => { if (mine(e) && patch && typeof patch === 'object') host.set(patch); });
@@ -63,7 +65,8 @@ class SettingsWindow {
 
   // In the middle of the screen: free of the panel in every position it can have.
   // Only a new height moves it once it is shown (it can be dragged).
-  _fit(d) {
+  // `at`: its top left there instead, where island's settings were.
+  _fit(d, at) {
     if (!this.win || this.win.isDestroyed()) return;
     const now = this.win.getContentBounds();
     const work = (d || screen.getDisplayMatching(now)).workArea;
@@ -71,17 +74,21 @@ class SettingsWindow {
     const b = d
       ? { x: Math.round(work.x + (work.width - W) / 2), y: Math.round(work.y + (work.height - height) / 2), width: W, height }
       : { x: now.x, y: Math.max(work.y + MARGIN, Math.min(now.y, work.y + work.height - height - MARGIN)), width: W, height };
+    if (d && at) Object.assign(b, keepIn(work, at.x, at.y, W, height));
     if (['x', 'y', 'width', 'height'].some((k) => b[k] !== now[k])) this.win.setContentBounds(b);
   }
 
-  show() {
+  show(at) {
+    if (at) this.at = at;
     if (!this.win || this.win.isDestroyed()) this._create();
     clearTimeout(this.hideTimer);
     this.hideTimer = null;
     this.wanted = !this.ready;
     if (this.wanted) return;
     this.update();
-    if (!this.win.isVisible()) this._fit(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
+    const to = this.at;
+    this.at = null;
+    if (to || !this.win.isVisible()) this._fit(screen.getDisplayNearestPoint(to || screen.getCursorScreenPoint()), to);
     this.shownAt = Date.now();
     this.win.show();
     this.win.focus();

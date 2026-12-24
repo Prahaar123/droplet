@@ -11,6 +11,7 @@ const { execFile } = require('child_process');
 const path = require('path');
 const { Helper } = require('./helper');
 const edition = require('./edition');
+const link = require('./link');
 const { Store, goodKeys } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
 
@@ -405,9 +406,16 @@ settingsWin = new SettingsWindow({
 });
 
 // The panel stays open next to the settings, so every change can be seen.
-function openSettings() {
+function openSettings(at) {
   open('key');
-  settingsWin.show();
+  settingsWin.show(at);
+}
+
+// From a link, which any website can call: opening is all it does (link.js).
+function openLink(l) {
+  if (!l) return;
+  if (l.what === 'open') open('tray');
+  else openSettings('x' in l ? { x: l.x, y: l.y } : null);
 }
 
 const tip = () => (settings.hotkey ? `droplet (${settings.keys})` : 'droplet');
@@ -420,7 +428,7 @@ function buildTray() {
   tray.on('click', () => { if (settings.trayClick && Date.now() - clickedAway > 500) toggle('tray'); });
   const menu = Menu.buildFromTemplate([
     { label: 'Open', click: () => open('tray') },
-    { label: 'Settings', click: openSettings },
+    { label: 'Settings', click: () => openSettings() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]);
@@ -499,11 +507,14 @@ ipcMain.on('awake', (_e, on) => {
   send('state', { type: 'awake', on: blocker !== null });
 });
 
-ipcMain.on('settings', openSettings);
+ipcMain.on('settings', () => openSettings());
 
 // ---- start -------------------------------------------------------------------
 
-app.on('second-instance', () => open('tray'));
+app.on('second-instance', (_e, argv) => {
+  const l = link.fromArgs(argv);
+  if (l === undefined) open('tray'); else openLink(l);
+});
 
 app.whenReady().then(() => {
   settings = store.load();
@@ -518,7 +529,9 @@ app.whenReady().then(() => {
   const relook = () => { send('theme', look()); settingsWin.update(); };
   nativeTheme.on('updated', relook);
   systemPreferences.on('accent-color-changed', relook);
-  if (process.argv.includes('--open')) setTimeout(() => open('key'), 600);
+  const l = link.fromArgs(process.argv);
+  if (l) setTimeout(() => openLink(l), 600);
+  else if (process.argv.includes('--open')) setTimeout(() => open('key'), 600);
 });
 
 app.on('window-all-closed', (e) => e.preventDefault());
