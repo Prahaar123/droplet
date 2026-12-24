@@ -7,7 +7,6 @@ contextBridge.exposeInMainWorld('cc', {
   onOpen: listen('open'),
   onClose: listen('close'),
   onState: listen('state'),
-  onWifi: listen('wifi'),
   onTheme: listen('theme'),
   onCapture: listen('capture'),
   onHint: listen('hint'),
@@ -18,8 +17,7 @@ contextBridge.exposeInMainWorld('cc', {
   close: () => ipcRenderer.send('close'),
   hold: (on) => ipcRenderer.send('hold', !!on),
   panelRect: (r) => ipcRenderer.send('panel-rect', r),
-  wifiRefresh: () => ipcRenderer.send('wifi-refresh'),
-  wifiConnect: (ssid) => ipcRenderer.send('wifi-connect', ssid),
+  pin: (on) => ipcRenderer.send('pin', !!on),
   snip: () => ipcRenderer.send('snip'),
   settingsLink: (key) => ipcRenderer.send('settings-link', key),
 });

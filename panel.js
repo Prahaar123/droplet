@@ -18,6 +18,9 @@
     speaker: '<svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm12.5-.8a5 5 0 0 1 0 7.6l-1.2-1.3a3.3 3.3 0 0 0 0-5zm2.6-2.7a8.6 8.6 0 0 1 0 13l-1.2-1.3a6.8 6.8 0 0 0 0-10.4z"/></svg>',
     muted: '<svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm12.3.3 1.2-1.2 2.2 2.2 2.2-2.2 1.2 1.2-2.2 2.2 2.2 2.2-1.2 1.2-2.2-2.2-2.2 2.2-1.2-1.2 2.2-2.2z"/></svg>',
     bt: '<svg viewBox="0 0 24 24"><path d="M11 2h1l5.6 5.4-4.4 4.6 4.4 4.6L12 22h-1v-7.6l-4.2 4.2-1.4-1.4L10.9 12 5.4 6.8l1.4-1.4L11 9.6zm2 3v5.1l2.6-2.6zm0 8.9V19l2.6-2.5z"/></svg>',
+    dots: '<svg viewBox="0 0 24 24"><path d="M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M12 5c5 0 9 4.5 10 7-1 2.500-5 7-10 7S3 14.500 2 12c1-2.500 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2.200a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
     lock: '<svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2h1v11H6V10zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>',
     bolt: '<svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>',
     leaf: '<svg viewBox="0 0 24 24"><path d="M20 4C10 4 5 8 5 14c0 1.2.2 2.2.7 3.1L4 19.5 5.5 21l1.9-2C14.5 21 20 16 20 4z"/></svg>',
@@ -49,8 +52,8 @@
   document.documentElement.style.setProperty('--press-in', spring(560, 48)); // its close spring
 
   const S = {
-    wifi: { on: null, ssid: null, signal: 0, networks: [], needsLocation: false, loaded: false },
-    bt: { on: null, devices: [] },
+    wifi: { on: null, current: null, networks: [], needsLocation: false, loaded: false, open: null, join: null },
+    bt: { on: null, devices: [], found: [], scanning: false, scanned: false, open: null, step: null, ask: null },
     tog: { night: null, dark: null, hotspot: null }, // null: can't be switched here
     power: null,
     display: { builtin: null, monitors: [] },
@@ -151,8 +154,9 @@
 
   // ---- Wi-Fi, Bluetooth and the round buttons ------------------------------------
 
-  const row = ({ attrs = '', icon, name, meta = '', on = false }) =>
-    `<button class="item${on ? ' on' : ''}" ${attrs}><span class="dotico">${icon}</span><span class="grow">${esc(name)}</span>${meta}</button>`;
+  const row = ({ attrs = '', icon, name, sub = '', meta = '', on = false }) =>
+    `<button class="item${on ? ' on' : ''}" ${attrs}><span class="dotico">${icon}</span><span class="grow"><span class="nm">${esc(name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${meta}</button>`;
+  const dots = (attr, id) => `<button class="dots" ${attr}="${esc(id)}" aria-label="More">${ICON.dots}</button>`;
 
   // Lists are only rebuilt when they change, so focus and hover survive updates.
   function setHtml(el, html) {
@@ -170,35 +174,249 @@
     });
   }
 
-  function renderWifi() {
-    const w = S.wifi;
-    setRadio('wifi', w.on);
-    $('#wifi-sub').textContent = w.on === null ? (w.loaded ? 'Unavailable' : '…') : !w.on ? 'Off' : (w.ssid || 'Not connected');
-    const list = $('#wifi-list');
-    if (!w.on) return setHtml(list, `<div class="empty">${w.on === null && w.loaded ? 'No Wi-Fi adapter' : 'Wi-Fi is off'}</div>`);
-    let html = w.needsLocation ? row({ attrs: 'data-link="location"', icon: ICON.location, name: 'Allow location to list networks' }) : '';
-    const nets = [...w.networks].sort((a, b) => (b.ssid === w.ssid) - (a.ssid === w.ssid));
-    for (const n of nets) {
-      html += row({
-        attrs: `data-ssid="${esc(n.ssid)}"`, icon: ICON.bars(Math.ceil(n.signal / 25)), name: n.ssid, on: n.ssid === w.ssid,
-        meta: n.ssid === w.joining ? '<span class="meta">Connecting…</span>' : n.secure ? `<span class="meta">${ICON.lock}</span>` : '',
+  // A list whose rows can open downwards. Rows keep their elements, so a half
+  // typed password survives the list being updated around it.
+  // rows: [{ key, html, more: null | { kind, build() -> element } }]
+  function setRows(box, rows) {
+    const map = box.rows || (box.rows = new Map());
+    if (box.contains(document.activeElement) && document.activeElement.matches('input')) {
+      // Moving a focused field would take its focus: keep the order meanwhile.
+      const at = (r) => (map.has(r.key) ? [...box.children].indexOf(map.get(r.key).el) : 1e6);
+      rows = [...rows].sort((a, b) => at(a) - at(b));
+    }
+    const keep = new Set(rows.map((r) => r.key));
+    for (const [k, r] of map) if (!keep.has(k)) { r.el.remove(); map.delete(k); }
+    rows.forEach((r, i) => {
+      let e = map.get(r.key);
+      if (!e) {
+        const el = document.createElement('div');
+        el.className = 'entry';
+        el.innerHTML = '<div class="line"></div><div class="more"></div>';
+        map.set(r.key, e = { el, kind: '' });
+      }
+      setHtml(e.el.firstChild, r.html);
+      const kind = r.more ? r.more.kind : '';
+      if (kind !== e.kind) {
+        e.kind = kind;
+        e.el.lastChild.replaceChildren(...(r.more ? [r.more.build()] : []));
+        e.el.classList.toggle('open', !!r.more);
+        const field = r.more && e.el.querySelector('input');
+        if (field) field.focus({ preventScroll: true });
+        if (r.more) e.el.scrollIntoView({ block: 'nearest' });
+      }
+      if (box.children[i] !== e.el) box.insertBefore(e.el, box.children[i] || null);
+    });
+  }
+  const note = (text) => [{ key: 'note', html: `<div class="empty">${text}</div>`, more: null }];
+
+  // Buttons below a row. `sure` ones need a second press.
+  function actions(list, text) {
+    const el = document.createElement('div');
+    el.className = 'acts';
+    if (text) el.innerHTML = `<p>${esc(text)}</p>`;
+    for (const { label, run, main, sure } of list) {
+      const b = document.createElement('button');
+      b.className = 'act' + (main ? ' main' : '');
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        if (sure && !b.classList.contains('sure')) {
+          b.classList.add('sure');
+          b.textContent = sure;
+          setTimeout(() => { b.classList.remove('sure'); b.textContent = label; }, 3000);
+          return;
+        }
+        run();
+      });
+      el.appendChild(b);
+    }
+    return el;
+  }
+
+  // A field with its two buttons: a Wi-Fi password, or a Bluetooth PIN.
+  function form({ label, hidden, min, max, go: goLabel, submit, cancel }) {
+    const el = document.createElement('form');
+    el.className = 'pw';
+    el.innerHTML = `<div class="field"><input type="${hidden ? 'password' : 'text'}" placeholder="${label}" aria-label="${label}" maxlength="${max}" autocomplete="off" spellcheck="false">` +
+      (hidden ? `<button type="button" class="eye" aria-label="Show password" aria-pressed="false">${ICON.eye}</button>` : '') +
+      `</div><div class="acts"><button type="button" class="act">Cancel</button><button class="act main" disabled>${goLabel}</button></div>`;
+    const input = el.querySelector('input'), ok = el.querySelector('.main'), eye = el.querySelector('.eye');
+    input.addEventListener('input', () => { ok.disabled = input.value.length < min; });
+    if (eye) {
+      eye.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the focus
+      eye.addEventListener('click', () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        eye.setAttribute('aria-pressed', show);
+        eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
       });
     }
-    setHtml(list, html || '<div class="empty">Looking for networks…</div>');
+    ok.addEventListener('mousedown', (e) => e.preventDefault());
+    el.querySelector('.act').addEventListener('click', cancel);
+    el.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.length >= min && !input.readOnly) submit(input.value); });
+    return el;
+  }
+
+  // ---- Wi-Fi
+
+  const join = (n, key) => {
+    S.wifi.join = { id: n.id, state: 'connecting' };
+    renderWifi();
+    const b64 = key === undefined ? '' : ' ' + btoa(String.fromCharCode(...new TextEncoder().encode(key)));
+    cc.cmd(`wifi join ${n.id}${b64}`);
+  };
+  const openNet = (id) => { S.wifi.open = S.wifi.open && S.wifi.open.id === id.id && S.wifi.open.what === id.what ? null : id; renderWifi(); };
+
+  function clickNet(id) {
+    const w = S.wifi, n = w.networks.find((x) => x.id === id);
+    if (!n || (w.join && w.join.id === id && w.join.state === 'connecting')) return;
+    if (w.current && w.current.id === id) return openNet({ id, what: 'actions' });
+    if (n.saved || n.kind === 'open') { w.open = null; return join(n); }
+    if (n.kind === 'company') return cc.settingsLink('wifi');
+    if (n.kind === 'key') return openNet({ id, what: 'password' });
+  }
+
+  const JOIN = { connecting: 'Connecting…', password: 'Wrong password', failed: 'Can’t connect' };
+
+  function renderWifi() {
+    const w = S.wifi, now = w.current;
+    setRadio('wifi', w.on);
+    const joining = w.join && w.join.state === 'connecting' && w.networks.find((n) => n.id === w.join.id);
+    $('#wifi-sub').textContent = w.on === null ? (w.loaded ? 'Unavailable' : '…') : !w.on ? 'Off' : joining ? 'Connecting…' : now ? now.ssid : 'Not connected';
+    const list = $('#wifi-list');
+    if (!w.on) return setRows(list, note(w.on === null && w.loaded ? 'No Wi-Fi adapter' : 'Wi-Fi is off'));
+    const rows = w.needsLocation ? [{ key: 'loc', html: row({ attrs: 'data-link="location"', icon: ICON.location, name: 'Allow location to list networks' }), more: null }] : [];
+    for (const n of w.networks) {
+      const on = !!now && n.id === now.id;
+      const state = w.join && w.join.id === n.id ? w.join.state : null;
+      const open = w.open && w.open.id === n.id ? w.open.what : null;
+      let more = null;
+      if (open === 'password') {
+        more = { kind: 'password', build: () => form({
+          label: 'Password', hidden: true, min: 5, max: 64, go: 'Connect',
+          submit: (key) => join(n, key), cancel: () => { w.open = w.join = null; renderWifi(); },
+        }) };
+      } else if (open) {
+        const forget = { label: 'Forget', sure: 'Forget it?', run: () => { w.open = null; cc.cmd(`wifi forget ${n.id}`); renderWifi(); } };
+        more = { kind: 'actions' + on, build: () => actions(on ? [{ label: 'Disconnect', run: () => { w.open = null; cc.cmd('wifi leave'); renderWifi(); } }, forget] : [forget]) };
+      }
+      rows.push({
+        key: n.id, more,
+        html: row({
+          attrs: `data-net="${n.id}"`, icon: ICON.bars(Math.ceil(n.signal / 25)), name: n.ssid, on,
+          sub: JOIN[state] || (on ? 'Connected' : n.kind === 'company' && !n.saved ? 'Company network, opens Settings' : n.kind === 'other' && !n.saved ? 'Not supported here' : ''),
+          meta: n.kind !== 'open' && !n.saved ? `<span class="meta">${ICON.lock}</span>` : '',
+        }) + (n.saved && !on ? dots('data-net-more', n.id) : ''),
+      });
+    }
+    setRows(list, rows.length ? rows : note('Looking for networks…'));
+    const field = list.querySelector('.pw');
+    if (field) {
+      const busy = !!joining;
+      field.classList.toggle('busy', busy);
+      field.querySelector('input').readOnly = busy;
+      field.querySelector('.main').textContent = busy ? 'Connecting…' : 'Connect';
+    }
+  }
+
+  // ---- Bluetooth
+
+  const STEP = {
+    connect: ['Connecting…', 'Can’t connect. Is it on and nearby?'],
+    disconnect: ['Disconnecting…', 'Can’t disconnect'],
+    remove: ['Removing…', 'Can’t remove'],
+    pair: ['Pairing…', 'Couldn’t pair. Is it still in pairing mode?'],
+  };
+  const btDo = (op, id) => { S.bt.open = null; S.bt.step = { op, id, state: 'busy' }; renderBt(); cc.cmd(`bt ${op} ${id}`); };
+  const stepText = (id) => {
+    const s = S.bt.step;
+    return s && s.id === id && s.state !== 'done' ? STEP[s.op][s.state === 'busy' ? 0 : 1] : '';
+  };
+  const busy = () => !!S.bt.step && S.bt.step.state === 'busy';
+
+  function clickBt(id) {
+    const d = S.bt.devices.find((x) => x.id === id);
+    if (!d || busy()) return;
+    if (d.audio && !d.connected) return btDo('connect', id);
+    openBt(id);
+  }
+  const openBt = (id) => { S.bt.open = S.bt.open === id ? null : id; renderBt(); };
+
+  function answer(yes, pin) {
+    cc.cmd(yes ? 'bt yes' + (pin ? ' ' + pin : '') : 'bt no');
+    S.bt.ask = null;
+    renderBt();
   }
 
   function renderBt() {
-    const connected = S.bt.devices.filter((d) => d.connected);
-    setRadio('bt', S.bt.on);
-    $('#bt-sub').textContent = S.bt.on === null ? (S.wifi.loaded ? 'Unavailable' : '…')
-      : !S.bt.on ? 'Off' : connected.length === 1 ? connected[0].name : connected.length ? `${connected.length} connected` : 'On';
-    const list = $('#bt-list');
-    if (!S.bt.on) return setHtml(list, `<div class="empty">${S.bt.on === null && S.wifi.loaded ? 'No Bluetooth adapter' : 'Bluetooth is off'}</div>`);
-    const devs = [...S.bt.devices].sort((a, b) => b.connected - a.connected);
-    setHtml(list, devs.map((d) => row({
-      attrs: 'data-link="bluetooth"', icon: ICON.bt, name: d.name, on: d.connected,
-      meta: d.connected ? '<span class="meta">Connected</span>' : '',
-    })).join('') || '<div class="empty">No paired devices</div>');
+    const b = S.bt;
+    const connected = b.devices.filter((d) => d.connected);
+    setRadio('bt', b.on);
+    $('#bt-sub').textContent = b.on === null ? (S.wifi.loaded ? 'Unavailable' : '…')
+      : !b.on ? 'Off' : connected.length === 1 ? connected[0].name : connected.length ? `${connected.length} connected` : 'On';
+    pin();
+    const list = $('#bt-list'), found = $('#found-list');
+    $('#found-cap').hidden = !b.on;
+    if (!b.on) {
+      setRows(found, []);
+      return setRows(list, note(b.on === null && S.wifi.loaded ? 'No Bluetooth adapter' : 'Bluetooth is off'));
+    }
+    const devs = [...b.devices].sort((x, y) => y.connected - x.connected);
+    setRows(list, devs.length ? devs.map((d) => ({
+      key: d.id,
+      html: row({
+        attrs: `data-bt="${d.id}"`, icon: ICON.bt, name: d.name, on: d.connected,
+        sub: stepText(d.id) || (d.connected ? 'Connected' : d.audio ? '' : 'Connects only from the device'),
+      }) + (d.audio && !d.connected ? dots('data-bt-more', d.id) : ''),
+      more: b.open !== d.id ? null : {
+        kind: `${d.audio}${d.connected}`,
+        build: () => actions([
+          ...(d.audio && d.connected ? [{ label: 'Disconnect', run: () => btDo('disconnect', d.id) }] : []),
+          { label: 'Remove', sure: 'Remove it?', run: () => btDo('remove', d.id) },
+        ], d.audio ? '' : 'Windows lets apps connect only audio devices. Switch this one on or press a button on it to connect it, and switch it off to disconnect.'),
+      },
+    })) : note('No paired devices'));
+
+    const fresh = b.found.filter((f) => !b.devices.some((d) => d.id === f.id));
+    const rows = fresh.map((f) => {
+      const a = b.ask && b.ask.id === f.id ? b.ask : null;
+      return {
+        key: f.id,
+        html: row({ attrs: `data-pair="${f.id}"`, icon: ICON.bt, name: f.name, sub: stepText(f.id) }),
+        more: !a ? null : {
+          kind: a.kind + a.pin,
+          build: () => (a.kind === 'enter'
+            ? form({ label: 'PIN', min: 1, max: 16, go: 'Pair', submit: (v) => answer(true, v.replace(/[^0-9A-Za-z]/g, '')), cancel: () => answer(false) })
+            : a.kind === 'show' ? actions([], `Type ${a.pin} on the device, then press Enter there.`)
+              : actions([{ label: 'No', run: () => answer(false) }, { label: 'Yes, pair', main: true, run: () => answer(true) }], `Does ${f.name} show ${a.pin}?`)),
+        },
+      };
+    });
+    if (!b.scanning && !busy()) rows.push({ key: 'scan', html: row({ attrs: 'data-scan', icon: ICON.plus, name: b.scanned ? 'Search again' : 'Search for new devices', sub: b.scanned && !fresh.length ? 'Nothing found. Put the device in pairing mode.' : '' }), more: null });
+    else if (b.scanning) rows.push({ key: 'busy', html: '<div class="empty">Searching… Put the device in pairing mode.</div>', more: null });
+    setRows(found, rows);
+  }
+
+  // Main must not close the panel under someone who is typing or answering.
+  let pinned = false;
+  function pin() {
+    const on = !!S.bt.ask || !!(document.activeElement && document.activeElement.matches('.pw input'));
+    if (on !== pinned) { pinned = on; cc.pin(on); }
+  }
+  document.addEventListener('focusin', pin);
+  document.addEventListener('focusout', () => setTimeout(pin));
+
+  // Leaving the page or closing: nothing half typed or half asked stays behind.
+  function settle() {
+    S.wifi.open = null;
+    if (S.wifi.join && S.wifi.join.state !== 'connecting') S.wifi.join = null;
+    if (S.bt.ask) { cc.cmd('bt no'); S.bt.ask = null; }
+    if (S.bt.scanning) { cc.cmd('bt scan 0'); S.bt.scanning = false; }
+    S.bt.open = null;
+    if (!busy()) S.bt.step = null;
+    S.bt.found = [];
+    S.bt.scanned = false;
+    renderWifi();
+    renderBt();
   }
 
   function renderOrbs() {
@@ -342,6 +560,7 @@
     const dir = name === 'main' ? -1 : 1;
     const opener = page === 'display' ? '#s-bright .bar' : `#page-main [data-go="${page}"]`;
     page = name;
+    settle();
     to.hidden = false;
     if (!animate || reduced) {
       from.hidden = true;
@@ -364,7 +583,7 @@
       out.onfinish = end;
     }
     if (focus) (name === 'main' ? $(opener) : to.querySelector('.back')).focus({ preventScroll: true });
-    if (name === 'wifi') cc.wifiRefresh();
+    if (name === 'wifi') cc.cmd('scan');
     if (name === 'bt') cc.cmd('refresh');
   }
 
@@ -398,18 +617,18 @@
     if ('snip' in b.dataset) return cc.snip();
     if (b.dataset.link) return cc.settingsLink(b.dataset.link);
     if (b.dataset.device) { touch('device'); S.audio.device = b.dataset.device; renderAudio(); return cc.cmd(`device ${b.dataset.device}`); }
-    if (b.dataset.ssid !== undefined) {
-      const n = S.wifi.networks.find((x) => x.ssid === b.dataset.ssid);
-      if (n && n.ssid === S.wifi.ssid) return;
-      if (n && n.saved) { S.wifi.joining = n.ssid; renderWifi(); return cc.wifiConnect(n.ssid); }
-      return cc.settingsLink('wifi');
-    }
+    if (b.dataset.net) return clickNet(b.dataset.net);
+    if (b.dataset.netMore) return openNet({ id: b.dataset.netMore, what: 'actions' });
+    if (b.dataset.bt) return clickBt(b.dataset.bt);
+    if (b.dataset.btMore) return openBt(b.dataset.btMore);
+    if (b.dataset.pair) { if (!busy()) btDo('pair', b.dataset.pair); return; }
+    if ('scan' in b.dataset) { S.bt.scanning = S.bt.scanned = true; S.bt.step = null; renderBt(); return cc.cmd('bt scan 1'); }
     switch (b.dataset.toggle) {
       case 'wifi':
         if (S.wifi.on === null) return;
         touch('wifi'); S.wifi.on = !S.wifi.on; renderWifi();
         cc.cmd(`radio wifi ${S.wifi.on ? 1 : 0}`);
-        setTimeout(() => { cc.cmd('refresh'); cc.wifiRefresh(); }, 3500); // the real state, in case Windows said no
+        setTimeout(() => { cc.cmd('refresh'); cc.cmd('scan'); }, 3500); // the real state, in case Windows said no
         return;
       case 'bt':
         if (S.bt.on === null) return;
@@ -468,6 +687,43 @@
         if (fresh('bt')) S.bt.on = m.bt;
         renderWifi(); renderBt(); renderOrbs();
         break;
+      case 'wifi': {
+        const w = S.wifi, old = w.open && w.networks.find((n) => n.id === w.open.id);
+        w.current = m.current;
+        w.needsLocation = !!m.needsLocation;
+        w.networks = Array.isArray(m.networks) ? m.networks : [];
+        const add = (n) => { if (n && !w.networks.some((x) => x.id === n.id)) w.networks.unshift(n); };
+        add(old); // someone is typing its password
+        if (w.current) add({ ...w.current, kind: 'key', saved: true });
+        renderWifi();
+        break;
+      }
+      case 'wifijoin': {
+        const w = S.wifi;
+        w.join = m.state === 'connected' ? null : { id: m.id, state: m.state };
+        if (m.state === 'connected' && w.open && w.open.id === m.id) w.open = null;
+        if (m.state === 'password' && page === 'wifi') w.open = { id: m.id, what: 'password' };
+        renderWifi();
+        const field = m.state === 'password' && $('#wifi-list .pw input');
+        if (field) { field.focus({ preventScroll: true }); field.select(); }
+        break;
+      }
+      case 'btfound':
+        if (page !== 'bt') break;
+        S.bt.found = m.devices;
+        S.bt.scanning = m.scanning;
+        renderBt();
+        break;
+      case 'btstep':
+        S.bt.step = { op: m.op, id: m.id, state: m.state };
+        if (m.op === 'pair' && m.state !== 'busy') S.bt.ask = null;
+        renderBt();
+        break;
+      case 'btask':
+        if (page !== 'bt') { cc.cmd('bt no'); break; }
+        S.bt.ask = { id: m.id, kind: m.kind, pin: m.pin };
+        renderBt();
+        break;
       case 'bt':
         S.bt.devices = Array.isArray(m.devices) ? m.devices : [];
         renderBt();
@@ -490,14 +746,6 @@
     }
   });
 
-  cc.onWifi((w) => {
-    S.wifi.ssid = w.current ? w.current.ssid : null;
-    S.wifi.signal = w.current ? w.current.signal : 0;
-    S.wifi.joining = null;
-    S.wifi.networks = w.networks || [];
-    S.wifi.needsLocation = !!w.needsLocation;
-    renderWifi();
-  });
   cc.onTheme((c) => { setTheme(c.dark, c.glass); });
   cc.onCapture((info) => glass.start(info));
 
@@ -530,12 +778,15 @@
     glass.setConfig({ dark, glass: isGlass });
   }
 
+  // Where main put the window, and which edge the drop comes from.
+  let where = { origin: 'top', x: 50, top: 10 };
   function layout() {
     const w = Math.min(340, innerWidth - 16);
-    const x = demo ? (innerWidth - w) / 2 : innerWidth - w - 30;
-    panel.style.left = x + 'px';
-    panel.style.top = (demo ? 14 : 10) + 'px';
+    panel.style.left = (demo ? (innerWidth - w) / 2 : where.x) + 'px';
+    panel.style.top = where.bottom === undefined ? (demo ? 14 : where.top) + 'px' : 'auto';
+    panel.style.bottom = where.bottom === undefined ? 'auto' : where.bottom + 'px';
     panel.style.width = w + 'px';
+    drop.origin = where.origin;
   }
 
   function rect() {
@@ -555,6 +806,7 @@
   cc.onOpen((info) => {
     closing = false;
     setTheme(info.dark, info.glass);
+    if (info.place) where = info.place;
     go('main', { animate: false });
     layout();
     renderAll();
@@ -567,6 +819,7 @@
     closing = true;
     panel.classList.remove('live');
     panel.classList.add('hiding');
+    settle();
     drop.close().then(() => {
       if (!closing) return; // opened again meanwhile
       closing = false;
@@ -577,7 +830,7 @@
   });
 
   // The cursor is near the hot zone: show where the drop comes from.
-  cc.onHint((level) => { layout(); drop.hint(level, panel.offsetLeft + panel.offsetWidth / 2); });
+  cc.onHint(({ level, place }) => { if (place) where = place; layout(); drop.hint(level, panel.offsetLeft + panel.offsetWidth / 2); });
   // Main lets clicks through outside the panel; dropping `live` there also
   // clears a hover that would otherwise stick.
   cc.onInside((on) => panel.classList.toggle('live', on && panel.classList.contains('shown') && !closing));
@@ -603,21 +856,46 @@
       emit('state', { type: 'toggles', night: m.night, dark });
       emit('state', { type: 'hotspot', on: m.hotspot });
       emit('state', { type: 'display', builtin: m.builtin, monitors: [{ id: 0, name: 'LG HDR 4K', value: 55 }] });
-      emit('state', { type: 'bt', devices: [{ name: 'Galaxy Buds3 Pro', connected: true }, { name: 'MX Master 3S', connected: true }, { name: 'JBL Flip 6', connected: false }] });
+      emit('state', { type: 'bt', devices: bt.map((d) => ({ ...d })) });
       emit('state', { type: 'audio', vol: m.vol, mute: m.mute, device: m.device, devices: m.devices, apps: m.apps });
     };
-    const wifi = () => emit('wifi', {
-      current: m.wifi ? { ssid: 'Home_5G', signal: 92 } : null,
-      needsLocation: false,
-      networks: [
-        { ssid: 'Home_5G', signal: 92, secure: true, saved: true },
-        { ssid: 'Library_WiFi', signal: 70, secure: true, saved: true },
-        { ssid: 'Airtel_4521', signal: 48, secure: true, saved: false },
-        { ssid: 'JioFiber-guest', signal: 22, secure: false, saved: false },
-      ],
-    });
+    const nets = [
+      { id: '01', ssid: 'Home_5G', signal: 92, kind: 'key', saved: true },
+      { id: '02', ssid: 'Library_WiFi', signal: 70, kind: 'key', saved: true },
+      { id: '03', ssid: 'Airtel_4521', signal: 48, kind: 'key', saved: false },
+      { id: '04', ssid: 'eduroam', signal: 44, kind: 'company', saved: false },
+      { id: '05', ssid: 'JioFiber-guest', signal: 22, kind: 'open', saved: false },
+    ];
+    let net = '01';
+    const wifi = () => emit('state', { type: 'wifi', needsLocation: false, current: m.wifi && net ? nets.find((n) => n.id === net) : null, networks: [...nets].sort((a, b) => (b.id === net) - (a.id === net)) });
+    const joinNet = (id, key) => {
+      const say = (state) => emit('state', { type: 'wifijoin', id, state });
+      say('connecting');
+      setTimeout(() => {
+        const n = nets.find((x) => x.id === id);
+        if (key && atob(key) !== 'password') return say('password');
+        if (id === '05') return say('failed');
+        n.saved = true; net = id; say('connected'); wifi();
+      }, 900);
+    };
+    const bt = [{ id: 'A1', name: 'Galaxy Buds3 Pro', connected: true, audio: true }, { id: 'A2', name: 'MX Master 3S', connected: true, audio: false }, { id: 'A3', name: 'JBL Flip 6', connected: false, audio: true }, { id: 'A4', name: 'Xbox Controller', connected: false, audio: false }];
+    const near = [{ id: 'B1', name: 'WH-1000XM5' }, { id: 'B2', name: 'Keychron K2' }];
+    const btAct = (op, id) => {
+      const say = (state) => emit('state', { type: 'btstep', op, id, state });
+      const list = () => emit('state', { type: 'bt', devices: bt.map((d) => ({ ...d })) });
+      if (op === 'scan') { emit('state', { type: 'btfound', scanning: id === '1', devices: [] }); if (id === '1') setTimeout(() => emit('state', { type: 'btfound', scanning: false, devices: near }), 900); return; }
+      if (op === 'yes') { bt.push({ ...near[0], connected: true, audio: true }); op = 'pair'; id = 'B1'; list(); return say('done'); }
+      if (op === 'no') { op = 'pair'; id = 'B1'; return say('failed'); }
+      say('busy');
+      if (op === 'pair') return setTimeout(() => emit('state', { type: 'btask', id, kind: id === 'B1' ? 'match' : 'enter', pin: id === 'B1' ? '481 516' : '' }), 500);
+      setTimeout(() => {
+        const at = bt.findIndex((d) => d.id === id);
+        if (op === 'remove') bt.splice(at, 1); else bt[at].connected = op === 'connect';
+        list(); say('done');
+      }, 900);
+    };
     const api = {
-      onOpen: on('open'), onClose: on('close'), onState: on('state'), onWifi: on('wifi'), onTheme: on('theme'), onCapture: on('capture'), onHint: on('hint'), onInside: on('inside'), hold: () => {},
+      onOpen: on('open'), onClose: on('close'), onState: on('state'), onTheme: on('theme'), onCapture: on('capture'), onHint: on('hint'), onInside: on('inside'), hold: () => {}, pin: () => {},
       cmd: (s) => {
         const p = s.split(' ');
         if (p[0] === 'vol') m.vol = +p[1];
@@ -629,11 +907,14 @@
         if (p[0] === 'night' || p[0] === 'hotspot') m[p[0]] = p[1] === '1';
         if (p[0] === 'dark') { dark = p[1] === '1'; retheme(); }
         if (p[0] === 'refresh') setTimeout(sendAll, 60);
+        if (p[0] === 'scan') setTimeout(wifi, 300);
+        if (s === 'wifi leave') { net = null; wifi(); }
+        if (p[1] === 'forget') { nets.find((n) => n.id === p[2]).saved = false; if (net === p[2]) net = null; wifi(); }
+        if (p[1] === 'join') joinNet(p[2], p[3]);
+        if (p[0] === 'bt') btAct(p[1], p[2]);
       },
       opened: () => {}, closed: () => {}, panelRect: () => {},
       close: () => { if (isOpen) { isOpen = false; emit('close'); } },
-      wifiRefresh: () => setTimeout(wifi, 300),
-      wifiConnect: () => {},
       settingsLink: () => {},
       snip: () => api.close(),
     };
@@ -679,7 +960,7 @@
     bar.querySelector('#demo-look').addEventListener('click', () => { isGlass = !isGlass; retheme(); });
     // The hint, as main.js does it: closer to the top edge, bigger bulge.
     addEventListener('mousemove', (e) => {
-      if (!isOpen) emit('hint', Math.abs(e.clientX - innerWidth / 2) < 185 ? Math.max(0, 1 - e.clientY / 40) : 0);
+      if (!isOpen) emit('hint', { level: Math.abs(e.clientX - innerWidth / 2) < 185 ? Math.max(0, 1 - e.clientY / 40) : 0 });
     });
     setTimeout(() => api.toggle(), 500);
     return api;

@@ -199,21 +199,46 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 
 /* Grows as far as the screen allows; past that it scrolls and the cut edge fades. */
 .scroll { --up: 0px; --down: 0px; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-gutter: stable; margin: 0 -8px; padding: 0 4px 0 8px; mask: linear-gradient(transparent, #000 var(--up), #000 calc(100% - var(--down)), transparent); }
+#wifi-list { max-height: min(100vh - 160px, 444px); } /* a street full of networks is no reason for a tall page */
 .scroll.up { --up: 26px; }
 .scroll.down { --down: 34px; }
 .list { display: flex; flex-direction: column; gap: 2px; }
 .cap { color: var(--label-2); font-size: 11.5px; font-weight: 600; padding: 2px 6px 6px; }
 #apps-cap { padding-top: 14px; }
-.item { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; }
-.item:hover { background: var(--hover); }
-.item:focus-visible { outline-offset: -2px; }
+.entry { flex: none; border-radius: 22px; transition: background 0.2s; }
+.entry.open { background: var(--hover); }
+.line { display: flex; align-items: center; }
+.item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; }
+.item:hover, .dots:hover { background: var(--hover); }
+.item:focus-visible, .dots:focus-visible { outline-offset: -2px; }
 .dotico { width: 32px; height: 32px; }
 .dotico svg { width: 16px; height: 16px; }
 .item.on .dotico { background: var(--accent); color: var(--on-fill); }
-.item.on .grow { font-weight: 600; }
-.grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item.on .nm { font-weight: 600; }
+.dots { flex: none; width: 32px; height: 32px; margin: 0 6px; border-radius: 50%; display: grid; place-items: center; color: var(--label-2); }
+.grow { flex: 1; min-width: 0; }
+.nm, .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--label-2); font-size: 11.5px; }
 .meta { color: var(--label-2); font-size: 11.5px; }
 .meta svg { width: 14px; height: 14px; }
+/* What a row opens: buttons, a password field, a pairing question. */
+.acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 4px 8px 8px; }
+.acts p { flex: 1 0 100%; margin: 0; padding: 0 6px; color: var(--label-2); font-size: 12px; line-height: 1.4; -webkit-user-select: text; user-select: text; }
+.act { height: 32px; padding: 0 16px; border-radius: 16px; background: var(--press); font-weight: 500; transition: background 0.2s, scale var(--press-in); }
+.act:hover { background: var(--track); }
+.act:active { scale: 0.96; }
+.act.main { background: var(--accent); color: var(--on-fill); }
+.act.main:disabled { opacity: 0.45; }
+.act.sure { background: #e5484d; color: #fff; }
+.field { display: flex; margin: 4px 8px 4px; border-radius: 18px; background: var(--press); }
+.field:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.field input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.field input::placeholder { color: var(--label-2); }
+.field input::-ms-reveal { display: none; }
+.eye { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--label-2); }
+.eye[aria-pressed="true"] { color: var(--accent); }
+.pw.busy .field, .pw.busy .main { opacity: 0.6; }
+#found-cap { padding-top: 14px; }
 .level { flex: none; padding: 4px 6px; }
 .level .name { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .empty { color: var(--label-2); padding: 8px 6px; }

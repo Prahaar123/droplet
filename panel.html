@@ -54,7 +54,11 @@
     <!-- Bluetooth -->
     <div class="page" id="page-bt" hidden>
       <div class="phead"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button><b>Bluetooth</b><button class="switch" role="switch" aria-checked="false" data-toggle="bt" aria-label="Bluetooth on or off"></button></div>
-      <div class="list scroll" id="bt-list"></div>
+      <div class="scroll">
+      <div class="list" id="bt-list"></div>
+      <div class="cap" id="found-cap">New devices</div>
+      <div class="list" id="found-list"></div>
+      </div>
       <button class="foot" data-link="bluetooth">Bluetooth Settings…</button>
     </div>
 
