@@ -30,6 +30,8 @@ It works alone, and connects with [island](https://github.com/yatinannam/island)
 Get-FileHash .\droplet-setup-1.0.0.exe
 ```
 
+If Smart App Control is on, Windows blocks unsigned installers and there is no Run anyway option. Please don't turn it off just for droplet.
+
 To open droplet, press **Ctrl+Alt+C** or click its tray icon. If your taskbar hides itself, you can also rest the cursor on the top edge of the screen, just left of the window buttons. Move the cursor away, click elsewhere or press Esc to close it. Right-click the panel or the tray icon for the settings.
 
 ## Privacy
@@ -43,6 +45,7 @@ droplet collects nothing. Once a day at most it asks GitHub for the latest versi
 - Company (802.1X) Wi-Fi networks open Windows Settings instead.
 - Only Bluetooth audio devices can be connected from here. Windows lets others, such as mice, connect only from the device.
 - On Windows 11 24H2 and later, listing Wi-Fi networks needs location access for apps. The panel has a button for that setting.
+- Night light has no official Windows API, so a Windows update could break that button.
 - The panel is missing from screenshots and screen shares, on purpose: the glass background would otherwise capture itself.
 - The top edge is shared with browser tabs. You can turn that way of opening off.
 
