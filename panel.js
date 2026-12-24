@@ -12,6 +12,7 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let closing = false;
   const cc = window.cc || makeMock();
+  const { BUTTONS, accent } = window.Options;
 
   const ICON = {
     sun: '<svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm-.9-5h1.8v3h-1.8zm0 17h1.8v3h-1.8zM2 11.1h3v1.8H2zm17 0h3v1.8h-3zM4.3 5.6l1.3-1.3 2.1 2.1-1.3 1.3zm12 12 1.3-1.3 2.1 2.1-1.3 1.3zM4.3 18.4l2.1-2.1 1.3 1.3-2.1 2.1zm12-12 2.1-2.1 1.3 1.3-2.1 2.1z"/></svg>',
@@ -22,7 +23,6 @@
     eye: '<svg viewBox="0 0 24 24"><path d="M12 5c5 0 9 4.5 10 7-1 2.500-5 7-10 7S3 14.500 2 12c1-2.500 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2.200a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z"/></svg>',
     plus: '<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
     lock: '<svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2h1v11H6V10zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>',
-    bolt: '<svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>',
     leaf: '<svg viewBox="0 0 24 24"><path d="M20 4C10 4 5 8 5 14c0 1.2.2 2.2.7 3.1L4 19.5 5.5 21l1.9-2C14.5 21 20 16 20 4z"/></svg>',
     location: '<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>',
     bars: (n) => `<svg viewBox="0 0 24 24">${[0, 1, 2, 3].map((i) =>
@@ -54,7 +54,7 @@
   const S = {
     wifi: { on: null, current: null, networks: [], needsLocation: false, loaded: false, open: null, join: null },
     bt: { on: null, devices: [], found: [], scanning: false, scanned: false, open: null, step: null, ask: null },
-    tog: { night: null, dark: null, hotspot: null }, // null: can't be switched here
+    tog: { night: null, dark: null, hotspot: null, awake: false }, // null: can't be switched here
     power: null,
     display: { builtin: null, monitors: [] },
     audio: { vol: 0, mute: false, device: null, devices: [], apps: [] },
@@ -425,14 +425,23 @@
     renderBt();
   }
 
+  // The four round buttons, as chosen in the settings.
+  function buildOrbs(keys) {
+    setHtml($('#quad'), keys.map((k, i) => `<div class="rv orbit" style="--i:${i + 2}"><button class="orb" ${BUTTONS[k].run ? 'data-run' : 'data-toggle'}="${k}" aria-label="${BUTTONS[k].name}">${BUTTONS[k].icon}</button><span class="olabel" aria-hidden="true">${BUTTONS[k].name}</span></div>`).join(''));
+    renderOrbs();
+  }
+
   function renderOrbs() {
-    const power = $('#o-power');
-    power.classList.toggle('on', S.power === 'performance' || S.power === 'efficiency');
-    power.disabled = S.power === null;
-    $('#l-power').textContent = S.power ? POWER_LABEL[S.power] : 'Power mode';
-    power.setAttribute('aria-label', 'Power mode: ' + (S.power ? POWER_LABEL[S.power] : 'unavailable'));
-    setHtml(power, S.power === 'efficiency' ? ICON.leaf : ICON.bolt);
-    for (const k of ['night', 'dark', 'hotspot']) {
+    const power = $('[data-toggle="power"]');
+    if (power) {
+      const mode = POWER_LABEL[S.power];
+      power.classList.toggle('on', S.power === 'performance' || S.power === 'efficiency');
+      power.disabled = S.power === null;
+      power.parentNode.querySelector('.olabel').textContent = mode || 'Power mode';
+      power.setAttribute('aria-label', 'Power mode: ' + (mode || 'unavailable'));
+      setHtml(power, S.power === 'efficiency' ? ICON.leaf : BUTTONS.power.icon);
+    }
+    for (const k of ['night', 'dark', 'hotspot', 'awake']) {
       for (const b of $$(`[data-toggle="${k}"]`)) {
         b.classList.toggle('on', !!S.tog[k]);
         b.setAttribute('aria-pressed', !!S.tog[k]);
@@ -621,7 +630,7 @@
     const focus = e.detail === 0; // opened with the keyboard
     if (b.dataset.go) return go(b.dataset.go, { focus });
     if ('back' in b.dataset) return go('main', { focus });
-    if ('snip' in b.dataset) return cc.snip();
+    if (b.dataset.run) return cc.run(b.dataset.run);
     if (b.dataset.link) return cc.settingsLink(b.dataset.link);
     if (b.dataset.device) { touch('device'); S.audio.device = b.dataset.device; renderAudio(); return cc.cmd(`device ${b.dataset.device}`); }
     if (b.dataset.net) return clickNet(b.dataset.net);
@@ -645,6 +654,9 @@
       case 'mute':
         touch('mute'); S.audio.mute = !S.audio.mute; renderAudio();
         return cc.cmd(`mute ${S.audio.mute ? 1 : 0}`);
+      case 'awake':
+        S.tog.awake = !S.tog.awake; renderOrbs();
+        return cc.awake(S.tog.awake);
       case 'night': case 'dark': case 'hotspot': {
         const k = b.dataset.toggle;
         if (S.tog[k] === null) return k === 'dark' ? undefined : cc.settingsLink(k === 'night' ? 'nightlight' : 'hotspot');
@@ -667,6 +679,7 @@
     if (!panel.contains(e.target) && !e.target.closest('#demo-bar') && panel.classList.contains('live')) cc.close();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cc.close(); });
+  panel.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) { e.preventDefault(); cc.settings(); } });
 
   // ---- state from the helper ---------------------------------------------------
 
@@ -748,13 +761,17 @@
         S.tog.hotspot = m.on;
         renderOrbs();
         break;
+      case 'awake':
+        S.tog.awake = m.on;
+        renderOrbs();
+        break;
       case 'error':
         console.warn('helper:', m.message);
         break;
     }
   });
 
-  cc.onTheme((c) => { setTheme(c.dark, c.glass); });
+  cc.onTheme(setLook);
   cc.onCapture((info) => glass.start(info));
 
   // ---- open and close ------------------------------------------------------------
@@ -780,10 +797,14 @@
     pages.style.clipPath = `inset(${y}px ${panel.offsetWidth - x - b.w}px ${panel.offsetHeight - y - b.h}px ${x}px round ${b.r}px)`;
   }
 
-  function setTheme(dark, isGlass) {
-    document.body.classList.toggle('light', !dark);
-    document.body.classList.toggle('solid', !isGlass);
-    glass.setConfig({ dark, glass: isGlass });
+  function setLook(l) {
+    document.body.classList.toggle('light', !l.dark);
+    document.body.classList.toggle('solid', !l.glass);
+    const a = accent(l.accent, l.dark, l.windowsAccent);
+    document.body.style.setProperty('--accent', a.color);
+    document.body.style.setProperty('--on-accent', a.on);
+    glass.setConfig({ dark: l.dark, glass: l.glass, transparency: l.transparency });
+    buildOrbs(l.buttons);
   }
 
   // Where main put the window, and which edge the drop comes from.
@@ -813,7 +834,7 @@
 
   cc.onOpen((info) => {
     closing = false;
-    setTheme(info.dark, info.glass);
+    setLook(info);
     if (info.place) where = info.place;
     go('main', { animate: false });
     layout();
@@ -924,7 +945,7 @@
       opened: () => {}, closed: () => {}, panelRect: () => {},
       close: () => { if (isOpen) { isOpen = false; emit('close'); } },
       settingsLink: () => {},
-      snip: () => api.close(),
+      run: () => api.close(), awake: () => {}, settings: () => {},
     };
     // Something to see through the glass: a desktop with sharp shapes on it.
     function wallpaper() {
@@ -944,16 +965,19 @@
       return c;
     }
     let dark = !matchMedia('(prefers-color-scheme: light)').matches;
-    let isGlass = false;
+    let isGlass = new URLSearchParams(location.search).has('glass');
     function capture() {
       const all = { x: 0, y: 0, width: innerWidth, height: innerHeight };
       emit('capture', { sourceId: 'wall' + dark, image: wallpaper(), display: all, window: all });
     }
-    function retheme() { emit('theme', { dark, glass: isGlass }); capture(); }
+    // ?accent=blue&buttons=awake,lock,calc,snip&transparency=40&glass
+    const q = new URLSearchParams(location.search);
+    const look = () => ({ dark, glass: isGlass, transparency: Number(q.get('transparency') || 70), accent: q.get('accent') || 'mono', windowsAccent: '#0078d4', buttons: (q.get('buttons') || 'power,night,hotspot,snip').split(',') });
+    function retheme() { emit('theme', look()); capture(); }
     api.toggle = () => {
       if (isOpen) return api.close();
       isOpen = true;
-      emit('open', { dark, glass: isGlass });
+      emit('open', look());
       capture();
       setTimeout(sendAll, 120);
       setTimeout(wifi, 200);

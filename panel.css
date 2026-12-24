@@ -2,8 +2,8 @@
   --pop: 0.4s cubic-bezier(0.34, 1.4, 0.64, 1); /* both set by panel.js: island's springs */
   --press-in: 0.2s ease-out;
   /* island's values (island.html :root) */
-  --accent: #a9b8ff;
-  --on-fill: rgba(0, 0, 0, 0.88);
+  --accent: #fff;       /* the chosen accent and what is drawn on it, both */
+  --on-accent: #141416; /* set by panel.js (settings/options.js) */
   --label: #f5f5f7;
   --label-2: rgba(235, 235, 245, 0.74); /* island: 0.62, too faint on glass this clear */
   --track: rgba(255, 255, 255, 0.18);
@@ -15,18 +15,14 @@
   --bar-drag: rgba(255, 255, 255, 0.09);
   --hover: rgba(255, 255, 255, 0.1);
   --press: rgba(255, 255, 255, 0.16);
-  /* ours: the lighter glass of the modules, and what "on" looks like */
+  /* ours: the lighter glass of the modules */
   --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
   --glass-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.27), rgba(255, 255, 255, 0.17));
   --rim: linear-gradient(172deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.2) 28%, rgba(255, 255, 255, 0.07) 62%, rgba(255, 255, 255, 0.34));
   --lift: 0 4px 14px rgba(0, 0, 0, 0.13);
-  --on: #fff;
-  --on-icon: #5b6ee1; /* island's light accent: its dark one is too pale on white */
   color-scheme: dark;
 }
 body.light {
-  --accent: #5b6ee1;
-  --on-fill: #fff;
   --label: #1c1c1e;
   --label-2: rgba(60, 60, 67, 0.8); /* island's --song-2: --label-2 is too faint on tinted glass */
   --track: rgba(0, 0, 0, 0.12);
@@ -42,8 +38,6 @@ body.light {
   --glass-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.68));
   --rim: linear-gradient(172deg, #fff, rgba(255, 255, 255, 0.8) 28%, rgba(255, 255, 255, 0.35) 62%, #fff);
   --lift: 0 4px 14px rgba(0, 0, 0, 0.08);
-  --on: var(--accent); /* white would vanish on light glass */
-  --on-icon: #fff;
   color-scheme: light;
 }
 
@@ -109,7 +103,7 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 }
 .circ { width: 48px; height: 48px; } /* as the round buttons: 6 px of pill all around */
 .circ svg { width: 22px; height: 22px; }
-.pill.on .circ, .orb.on, .orb.on:hover { background: var(--on); color: var(--on-icon); }
+.pill.on .circ, .orb.on, .orb.on:hover { background: var(--accent); color: var(--on-accent); }
 .ptxt { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; border-radius: 12px; }
 .ptxt b { font-weight: 600; }
 .ptxt span { color: var(--label-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -141,7 +135,7 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 .side .orb { width: 60px; height: 60px; }
 .back svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #mute svg { fill: currentColor; stroke: none; }
-#mute.on { background: var(--on); color: var(--on-icon); }
+#mute.on { background: var(--accent); color: var(--on-accent); }
 
 /* Hover pops up, press gives in; the round buttons do the opposite of a pop:
    they shrink to make room for their name. */
@@ -208,9 +202,9 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 .back { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); box-shadow: var(--lift); }
 .back:hover { background: var(--glass-hi); }
 .switch { position: relative; width: 46px; height: 26px; border-radius: 13px; background: var(--track); transition: background 0.2s; }
-.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: translate 0.22s cubic-bezier(0.3, 1.2, 0.5, 1); }
-.switch[aria-checked="true"] { background: #5b6ee1; }
-.switch[aria-checked="true"]::after { translate: 16px 0; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: translate 0.22s cubic-bezier(0.3, 1.2, 0.5, 1), background 0.2s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { translate: 16px 0; background: var(--on-accent); }
 .switch:disabled { opacity: 0.45; }
 
 /* Grows as far as the screen allows; past that it scrolls and the cut edge fades. */
@@ -230,7 +224,7 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 .item:focus-visible, .dots:focus-visible { outline-offset: -2px; }
 .dotico { width: 32px; height: 32px; }
 .dotico svg { width: 16px; height: 16px; }
-.item.on .dotico { background: var(--accent); color: var(--on-fill); }
+.item.on .dotico { background: var(--accent); color: var(--on-accent); }
 .item.on .nm { font-weight: 600; }
 .dots { flex: none; width: 32px; height: 32px; margin: 0 6px; border-radius: 50%; display: grid; place-items: center; color: var(--label-2); }
 .grow { flex: 1; min-width: 0; }
@@ -244,7 +238,7 @@ body.light #panel.seeing .bar.active { background: rgba(255, 255, 255, 0.62); }
 .act { height: 32px; padding: 0 16px; border-radius: 16px; background: var(--press); font-weight: 500; transition: background 0.2s, scale var(--press-in); }
 .act:hover { background: var(--track); }
 .act:active { scale: 0.96; }
-.act.main { background: var(--accent); color: var(--on-fill); }
+.act.main { background: var(--accent); color: var(--on-accent); }
 .act.main:disabled { opacity: 0.45; }
 .act.sure { background: #e5484d; color: #fff; }
 .field { display: flex; margin: 4px 8px 4px; border-radius: 18px; background: var(--press); }

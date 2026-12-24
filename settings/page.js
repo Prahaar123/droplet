@@ -1,0 +1,219 @@
+// The settings page: shows what main sends, sends back every change at once.
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const { BUTTONS, ACCENTS, accent } = window.Options;
+  const api = window.settings;
+  let p = null;         // the last payload
+  let recording = false;
+  let taken = '';       // the keys main could not register
+
+  // Natural height of the page, so main can size the window to it.
+  const reportSize = () => api.resize($('scroll').scrollHeight);
+
+  const setSwitch = (id, on) => { $(id).classList.toggle('on', on); $(id).setAttribute('aria-checked', String(on)); };
+
+  function render(next) {
+    p = next;
+    const v = p.values;
+    const a = accent(v.accent, p.dark, p.windowsAccent);
+    document.documentElement.style.setProperty('--accent-ui', a.color);
+    document.documentElement.style.setProperty('--on-accent', a.on);
+    for (const seg of document.querySelectorAll('.seg')) {
+      for (const b of seg.children) {
+        const on = b.dataset.value === v[seg.dataset.seg];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    }
+    $('lookNote').hidden = p.windowsTransparency;
+    $('transRow').classList.toggle('disabled', v.look !== 'glass' || !p.windowsTransparency);
+    $('transparency').disabled = v.look !== 'glass' || !p.windowsTransparency;
+    if (document.activeElement !== $('transparency') || Number($('transparency').value) === v.transparency) $('transparency').value = v.transparency;
+    paintSlider();
+    for (const b of $('accent').children) {
+      b.style.setProperty('--c', accent(b.dataset.value, p.dark, p.windowsAccent).color);
+      b.style.color = accent(b.dataset.value, p.dark, p.windowsAccent).on;
+      b.setAttribute('aria-pressed', String(b.dataset.value === v.accent));
+    }
+    renderSlots();
+    $('position').value = v.position;
+    renderKeys();
+    for (const id of ['hotkey', 'trayClick', 'winA']) setSwitch(id, v[id]);
+    setSwitch('hotZone', p.hotZone);
+    setSwitch('startup', p.startWithWindows);
+    $('version').textContent = `v${p.version}`;
+    reportSize();
+  }
+
+  // ---- look
+
+  function paintSlider() {
+    $('transparency').style.setProperty('--pct', $('transparency').value + '%');
+    $('transValue').textContent = $('transparency').value + '%';
+  }
+  $('transparency').addEventListener('input', () => { paintSlider(); api.set({ transparency: Number($('transparency').value) }); });
+  for (const seg of document.querySelectorAll('.seg')) {
+    seg.addEventListener('click', (e) => { if (e.target.dataset.value) api.set({ [seg.dataset.seg]: e.target.dataset.value }); });
+  }
+  for (const [key, { name }] of Object.entries(ACCENTS)) {
+    const b = document.createElement('button');
+    b.dataset.value = key;
+    b.title = name;
+    b.setAttribute('aria-label', name);
+    if (key === 'windows') { b.className = 'win'; b.innerHTML = '<svg viewBox="0 0 10 10"><path d="M0 0h4.600v4.600H0zm5.400 0H10v4.600H5.400zM0 5.400h4.600V10H0zm5.400 0H10V10H5.400z"/></svg>'; }
+    b.addEventListener('click', () => api.set({ accent: key }));
+    $('accent').appendChild(b);
+  }
+
+  // ---- buttons: drag one onto another, or click one and then the other
+
+  let picked = null;
+  let shown = '';
+  const order = () => [...p.values.buttons, ...Object.keys(BUTTONS).filter((b) => !p.values.buttons.includes(b))];
+
+  function renderSlots() {
+    const list = order();
+    if (list.join() === shown) return;
+    const focused = document.activeElement && document.activeElement.dataset.slot;
+    shown = list.join();
+    picked = null;
+    $('slots').replaceChildren(...list.map((key, i) => {
+      const b = document.createElement('button');
+      b.className = 'slot' + (i > 3 ? ' out' : '');
+      b.dataset.slot = key;
+      b.setAttribute('aria-label', `${BUTTONS[key].name}, ${i > 3 ? 'not shown' : `button ${i + 1}`}`);
+      b.innerHTML = `<i>${BUTTONS[key].icon}</i><span>${BUTTONS[key].name}</span>`;
+      return b;
+    }));
+    const rule = document.createElement('div');
+    rule.className = 'rule';
+    $('slots').insertBefore(rule, $('slots').children[4]);
+    if (focused) $('slots').querySelector(`[data-slot="${focused}"]`).focus({ preventScroll: true });
+  }
+
+  function pick(key) {
+    picked = key;
+    for (const b of $('slots').querySelectorAll('.slot')) {
+      b.classList.toggle('picked', b.dataset.slot === key);
+      b.setAttribute('aria-pressed', String(b.dataset.slot === key));
+    }
+  }
+
+  function swap(a, b) {
+    pick(null);
+    if (!a || !b || a === b) return;
+    const list = order(), i = list.indexOf(a), j = list.indexOf(b);
+    [list[i], list[j]] = [list[j], list[i]];
+    if (Math.min(i, j) < 4) api.set({ buttons: list.slice(0, 4) });
+  }
+
+  let drag = null;
+  const slotAt = (e) => { const s = document.elementFromPoint(e.clientX, e.clientY); return s && s.closest('.slot'); };
+  $('slots').addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.slot');
+    if (el && e.button === 0) { drag = { el, x: e.clientX, y: e.clientY, moved: false }; $('slots').setPointerCapture(e.pointerId); }
+  });
+  $('slots').addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    drag.el.classList.add('dragging');
+    drag.el.style.translate = `${dx}px ${dy}px`;
+    const over = slotAt(e);
+    for (const b of $('slots').querySelectorAll('.slot')) b.classList.toggle('over', b === over && b !== drag.el);
+  });
+  $('slots').addEventListener('lostpointercapture', () => drop(null));
+  $('slots').addEventListener('pointerup', (e) => drop(e));
+  function drop(e) {
+    if (!drag) return;
+    const { el, moved } = drag;
+    const to = e && moved ? slotAt(e) : null;
+    drag = null;
+    el.classList.remove('dragging');
+    el.style.translate = '';
+    for (const b of $('slots').querySelectorAll('.over')) b.classList.remove('over');
+    if (moved) swap(el.dataset.slot, to && to.dataset.slot);
+    else if (e) choose(el.dataset.slot);
+  }
+  const choose = (key) => (picked ? swap(picked, key) : pick(key));
+  // A mouse click was handled above; this is the keyboard's.
+  $('slots').addEventListener('click', (e) => { const b = e.target.closest('.slot'); if (b && e.detail === 0) choose(b.dataset.slot); });
+
+  // ---- hotkey
+
+  const NAMED = { 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down', 45: 'Insert', 46: 'Delete' };
+  function keyName(code) { // virtual key codes follow the keyboard layout
+    if ((code >= 65 && code <= 90) || (code >= 48 && code <= 57)) return String.fromCharCode(code);
+    if (code >= 112 && code <= 135) return 'F' + (code - 111);
+    return NAMED[code] || '';
+  }
+
+  let held = '';
+  function renderKeys() {
+    $('keys').textContent = recording ? held || 'Press keys…' : p.values.keys;
+    $('keys').classList.toggle('rec', recording);
+    let text = '';
+    if (recording) text = 'Esc to cancel. If nothing happens, another app uses those keys.';
+    else if (taken) text = `${taken} is taken by another app.`;
+    else if (p.hotkeyTaken) text = 'Taken by another app. Choose other keys.';
+    $('keysNote').textContent = text;
+    $('keysNote').hidden = !text;
+    $('keysNote').classList.toggle('warn', !recording && !!text);
+  }
+  // While recording main lets go of the current hotkey, or it would open the panel.
+  function record(on) {
+    if (recording === on) return;
+    recording = on;
+    held = '';
+    if (on) taken = '';
+    api.action('record', on);
+    renderKeys();
+    reportSize();
+  }
+  $('keys').addEventListener('click', () => record(!recording));
+  $('keys').addEventListener('blur', () => record(false));
+  addEventListener('keydown', (e) => {
+    if (!recording) { if (e.key === 'Escape') { if (picked) pick(null); else api.action('hide'); } return; }
+    e.preventDefault();
+    if (e.key === 'Escape') return record(false);
+    const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+    const key = e.metaKey ? '' : keyName(e.keyCode);
+    held = mods.map((m) => m + '+').join('') + key;
+    renderKeys();
+    if (key) api.action('keys', held); // main answers with 'keysResult' in the payload
+  });
+  addEventListener('keyup', () => { if (recording) { held = ''; renderKeys(); } });
+
+  // ---- the rest
+
+  $('position').addEventListener('change', () => api.set({ position: $('position').value }));
+  for (const id of ['hotkey', 'trayClick', 'winA']) $(id).addEventListener('click', () => api.set({ [id]: !p.values[id] }));
+  $('hotZone').addEventListener('click', () => api.action('hotZone', !p.hotZone));
+  $('startup').addEventListener('click', () => api.action('startup', !p.startWithWindows));
+  let sure = 0;
+  const calm = () => { clearTimeout(sure); sure = 0; $('reset').textContent = 'Reset to defaults'; };
+  $('reset').addEventListener('click', () => {
+    if (sure) { calm(); taken = ''; api.action('reset'); return; }
+    $('reset').textContent = 'Reset everything?';
+    sure = setTimeout(calm, 3000);
+  });
+  $('close').addEventListener('click', () => api.action('hide'));
+
+  api.onUpdate((next) => {
+    const r = next.keysResult;
+    if (r) {
+      held = '';
+      if (r.ok) { taken = ''; recording = false; }
+      else if (r.why === 'taken') { taken = r.keys; recording = false; }
+      p = next;
+    }
+    render(next);
+    if (r && r.why === 'weak') { $('keysNote').textContent = 'Use two of Ctrl, Alt and Shift with a key.'; reportSize(); }
+  });
+  api.onShown(() => document.body.classList.add('shown'));
+  api.onHiding(() => { record(false); pick(null); calm(); taken = ''; document.body.classList.remove('shown'); });
+  api.get().then((v) => { if (v) render(v); });
+  document.fonts.ready.then(() => { if (p) reportSize(); });
+})();

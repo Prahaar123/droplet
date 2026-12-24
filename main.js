@@ -2,14 +2,16 @@
 // of the screen as a water drop and spreads into a panel.
 //
 // One transparent, always-on-top window at the top of the screen or at the
-// taskbar. Opens with Ctrl+Alt+C, the tray icon, Win+A (if chosen), or by
+// taskbar. Opens with a hotkey, the tray icon, Win+A (if chosen), or by
 // resting the cursor on the top edge of the screen (the hot zone).
 
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
-  nativeImage, nativeTheme, desktopCapturer } = require('electron');
-const fs = require('fs');
+  nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences } = require('electron');
+const { execFile } = require('child_process');
 const path = require('path');
 const { Helper } = require('./helper');
+const { Store, goodKeys } = require('./settings/store');
+const { SettingsWindow } = require('./settings/window');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -25,7 +27,6 @@ const WIN_W = 420;
 const PANEL_W = 340;
 const PANEL_H = 332; // the main page
 const WIN_H = 1000; // room for long pages, as far as the screen has it
-const HOTKEY = 'Ctrl+Alt+C';
 // Hot zone: the top 3 px of the screen, from 540 px to 150 px left of the right
 // edge. That keeps it clear of the minimize, maximize and close buttons.
 // Mirrored when the panel opens top left.
@@ -67,32 +68,13 @@ let entered = false;   // the cursor has been on the panel (or came from the hot
 let pinned = false;    // a password is being typed or a pairing question is open
 let spot = null;       // where the panel is in the window, for the page
 let taskbar = { autohide: true, edge: 'bottom', size: 48 }; // from the helper; size in pixels
-let settings = {
-  look: 'solid',       // 'solid' | 'glass'
-  position: 'auto',    // 'auto' (follows the taskbar) | 'top-right' | 'top-left' | 'taskbar'
-  hotkey: true,
-  trayClick: true,
-  winA: false,
-  hotZone: null,       // null: on when the taskbar hides itself
-};
+const store = new Store(app.getPath('userData'));
+let settings = store.values;
+let settingsWin = null;
+let hotkeyTaken = false; // another app has our hotkey
+let recording = false;   // the settings window is listening for a new one
+let blocker = null;      // Keep awake, until droplet quits
 const hotZoneOn = () => (settings.hotZone === null ? taskbar.autohide : settings.hotZone);
-
-const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-
-function loadSettings() {
-  try {
-    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
-  } catch { /* first run */ }
-}
-
-function saveSettings() {
-  try {
-    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-    fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
-  } catch (e) {
-    console.error('settings:', e.message);
-  }
-}
 
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
@@ -133,7 +115,8 @@ function createWindow() {
   });
   win.loadFile('panel.html');
   win.on('blur', () => {
-    if (state === 'open' || state === 'opening') close();
+    // Going to the settings window is not leaving: it shows the panel beside it.
+    setTimeout(() => { if ((state === 'open' || state === 'opening') && !win.isFocused() && !settingsWin.focused) close(); }, 60);
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -194,9 +177,15 @@ function place(d, how) {
   if (['x', 'y', 'width', 'height'].some((k) => b[k] !== now[k])) win.setBounds(b);
 }
 
-// Like island: the taskbar's theme, and always solid when transparency effects are off.
+// Like island: the taskbar's theme unless one is chosen, and always solid when
+// transparency effects are off.
+const isDark = () => (settings.theme === 'auto' ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI : settings.theme === 'dark');
+const windowsAccent = () => '#' + systemPreferences.getAccentColor().slice(0, 6);
 function look() {
-  return { dark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI, glass: settings.look === 'glass' && !nativeTheme.prefersReducedTransparency };
+  return {
+    dark: isDark(), glass: settings.look === 'glass' && !nativeTheme.prefersReducedTransparency, transparency: settings.transparency,
+    accent: settings.accent, windowsAccent: windowsAccent(), buttons: settings.buttons,
+  };
 }
 
 const sourceIds = new Map(); // display id -> desktopCapturer source id
@@ -218,12 +207,16 @@ async function sendCapture(d) {
 
 function open(how) {
   if (!win || state === 'open' || state === 'opening') return;
-  state = 'opening';
   afterClose = null;
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  show(how, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
+}
+
+function show(how, d) {
+  state = 'opening';
+  panelRect = null;
   place(d, how);
   win.show();
-  win.focus();
+  if (!settingsWin.visible) win.focus();
   leaveSince = 0;
   // From the hot zone: the way along the edge to the panel is fine too. With
   // the hotkey or the tray the cursor is elsewhere, so it has to come here first.
@@ -240,6 +233,7 @@ function open(how) {
 }
 
 function close() {
+  settingsWin.hide();
   if (state === 'closed' || state === 'closing') return;
   state = 'closing';
   zoneArmed = false;
@@ -267,7 +261,7 @@ function hidden() {
 // A mouse button went down somewhere (the helper watches while open). The
 // window often has no focus, so `blur` alone misses clicks elsewhere.
 function clicked() {
-  if ((state !== 'open' && state !== 'opening') || held || !panelRect) return;
+  if ((state !== 'open' && state !== 'opening') || held || !panelRect || settingsWin.visible) return;
   if (inside(screen.getCursorScreenPoint())) return;
   clickedAway = Date.now();
   close();
@@ -309,65 +303,115 @@ function tick() {
   // Close when the cursor leaves, like island.
   if (state === 'open' && panelRect) {
     if (inside(p)) { entered = true; safe = null; }
-    if (!entered || held || pinned || inside(p, LEAVE_PAD) || inside(p, LEAVE_PAD, safe)) leaveSince = 0;
+    if (!entered || held || pinned || settingsWin.visible || inside(p, LEAVE_PAD) || inside(p, LEAVE_PAD, safe)) leaveSince = 0;
     else if (!leaveSince) leaveSince = now;
     else if (now - leaveSince > CLOSE_DELAY_MS) close();
   }
 }
 
+// ---- settings ----------------------------------------------------------------
+
+let registered = '';
 function setHotkey() {
-  globalShortcut.unregister(HOTKEY);
-  if (settings.hotkey && !globalShortcut.register(HOTKEY, () => toggle('key'))) console.error(`${HOTKEY} is taken by another app`);
+  if (registered) globalShortcut.unregister(registered);
+  registered = '';
+  hotkeyTaken = false;
+  if (!settings.hotkey || recording) return;
+  if (tryKeys(settings.keys)) registered = settings.keys;
+  else { hotkeyTaken = true; console.error(`${settings.keys} is taken by another app`); }
+}
+function tryKeys(keys) {
+  try { return globalShortcut.register(keys, () => toggle('key')); } catch { return false; }
 }
 
-function set(key, value) {
-  settings[key] = value;
-  saveSettings();
-  if (key === 'look') send('theme', look());
-  if (key === 'hotkey') setHotkey();
-  if (key === 'winA') helper.send(`wina ${value ? 1 : 0}`);
-  if (key === 'hotZone' && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
+// Windows starts it as electron.exe <project dir> while it is not packaged.
+const loginItem = () => ({ path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] });
+
+function settingsPayload() {
+  return {
+    values: settings, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
+    windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), hotkeyTaken,
+    startWithWindows: app.getLoginItemSettings(loginItem()).openAtLogin, version: require('./package.json').version,
+  };
 }
+
+// Everything that has to follow a changed setting.
+function apply(old) {
+  const changed = (...keys) => keys.some((k) => String(old[k]) !== String(settings[k]));
+  if (changed('theme')) nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
+  if (changed('look', 'transparency', 'theme', 'accent', 'buttons')) send('theme', look());
+  if (changed('look') && state !== 'closed') sendCapture(screen.getDisplayMatching(win.getBounds()));
+  if (changed('hotkey', 'keys')) { setHotkey(); tray.setToolTip(tip()); }
+  if (changed('winA')) helper.send(`wina ${settings.winA ? 1 : 0}`);
+  if (changed('hotZone') && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
+  if (changed('position') && settingsWin.visible) show('key', screen.getDisplayMatching(win.getBounds())); // drops again, in the new place
+  settingsWin.update();
+}
+
+function set(patch) {
+  const old = settings;
+  settings = store.update(patch);
+  apply(old);
+}
+
+settingsWin = new SettingsWindow({
+  payload: settingsPayload,
+  set,
+  action(name, value) {
+    switch (name) {
+      case 'hotZone': // back to the default choice, following the taskbar, when they agree
+        return set({ hotZone: !!value === taskbar.autohide ? null : !!value });
+      case 'startup':
+        app.setLoginItemSettings({ ...loginItem(), openAtLogin: !!value });
+        return settingsWin.update();
+      case 'reset': {
+        const old = settings;
+        settings = store.reset();
+        return apply(old);
+      }
+      case 'record':
+        if (recording !== !!value) { recording = !!value; setHotkey(); }
+        return undefined;
+      case 'keys': {
+        if (!goodKeys(value)) return settingsWin.update({ keysResult: { ok: false, why: 'weak' } });
+        const free = tryKeys(value);
+        if (free) globalShortcut.unregister(value); // only a test; setHotkey takes it
+        recording = false;
+        if (free) set({ keys: value, hotkey: true });
+        setHotkey();
+        return settingsWin.update({ keysResult: { ok: free, why: 'taken', keys: value } });
+      }
+    }
+    return undefined;
+  },
+  hidden() {
+    if (recording) { recording = false; setHotkey(); }
+    close(); // the panel was only held open to show the changes
+  },
+  keepOpen: () => win.isFocused(),
+});
+
+// The panel stays open next to the settings, so every change can be seen.
+function openSettings() {
+  open('key');
+  settingsWin.show();
+}
+
+const tip = () => (settings.hotkey ? `droplet (${settings.keys})` : 'droplet');
 
 function buildTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
   tray = new Tray(icon);
-  tray.setToolTip(`droplet (${HOTKEY})`);
+  tray.setToolTip(tip());
   // Pressing the icon while open already closed the panel as a click outside.
   tray.on('click', () => { if (settings.trayClick && Date.now() - clickedAway > 500) toggle('tray'); });
-  const pick = (key, list) => list.map(([value, label]) => ({
-    label, type: 'radio', checked: settings[key] === value, click: () => set(key, value),
-  }));
-  const check = (key, label) => ({ label, type: 'checkbox', checked: settings[key], click: (item) => set(key, item.checked) });
-  const menu = () => Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate([
     { label: 'Open', click: () => open('tray') },
-    { type: 'separator' },
-    {
-      label: 'Position',
-      submenu: pick('position', [['auto', 'Follow the taskbar'], ['top-right', 'Top right'], ['top-left', 'Top left'], ['taskbar', 'At the taskbar']]),
-    },
-    {
-      label: 'Open with',
-      submenu: [
-        check('hotkey', HOTKEY),
-        check('trayClick', 'Tray icon'),
-        {
-          label: 'Top edge of the screen', type: 'checkbox', checked: hotZoneOn(),
-          // Back to the default choice: follow the taskbar again.
-          click: (item) => set('hotZone', item.checked === taskbar.autohide ? null : item.checked),
-        },
-        check('winA', 'Win+A, instead of Quick Settings'),
-      ],
-    },
-    { label: 'Background', submenu: pick('look', [['solid', 'Solid'], ['glass', 'Glass']]) },
-    {
-      label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
-    },
+    { label: 'Settings', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]);
-  tray.on('right-click', () => tray.popUpContextMenu(menu()));
+  tray.on('right-click', () => tray.popUpContextMenu(menu));
 }
 
 function startHelper() {
@@ -422,17 +466,33 @@ ipcMain.on('settings-link', (_e, key) => {
   if (url) { shell.openExternal(url); close(); }
 });
 
-ipcMain.on('snip', () => {
-  afterClose = () => shell.openExternal('ms-screenclip:');
+// Buttons that start something, once the panel is out of the way.
+const RUN = {
+  snip: () => shell.openExternal('ms-screenclip:'),
+  calc: () => shell.openExternal('ms-calculator:'),
+  lock: () => execFile(path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'rundll32.exe'), ['user32.dll,LockWorkStation']),
+};
+ipcMain.on('run', (_e, key) => {
+  if (!Object.hasOwn(RUN, key)) return;
   close();
+  afterClose = RUN[key];
 });
+
+ipcMain.on('awake', (_e, on) => {
+  if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
+  else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+  send('state', { type: 'awake', on: blocker !== null });
+});
+
+ipcMain.on('settings', openSettings);
 
 // ---- start -------------------------------------------------------------------
 
 app.on('second-instance', () => open('tray'));
 
 app.whenReady().then(() => {
-  loadSettings();
+  settings = store.load();
+  if (settings.theme !== 'auto') nativeTheme.themeSource = settings.theme;
   createWindow();
   buildTray();
   startHelper();
@@ -440,12 +500,15 @@ app.whenReady().then(() => {
   // Also fires when the taskbar starts or stops hiding: the work area changes.
   screen.on('display-metrics-changed', () => helper.send('taskbar'));
   setInterval(tick, TICK_MS);
-  nativeTheme.on('updated', () => send('theme', look()));
+  const relook = () => { send('theme', look()); settingsWin.update(); };
+  nativeTheme.on('updated', relook);
+  systemPreferences.on('accent-color-changed', relook);
   if (process.argv.includes('--open')) setTimeout(() => open('key'), 600);
 });
 
 app.on('window-all-closed', (e) => e.preventDefault());
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  store.flush();
   if (helper) helper.stop();
 });

@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('cc', {
   hold: (on) => ipcRenderer.send('hold', !!on),
   panelRect: (r) => ipcRenderer.send('panel-rect', r),
   pin: (on) => ipcRenderer.send('pin', !!on),
-  snip: () => ipcRenderer.send('snip'),
+  run: (key) => ipcRenderer.send('run', key),
+  awake: (on) => ipcRenderer.send('awake', !!on),
+  settings: () => ipcRenderer.send('settings'),
   settingsLink: (key) => ipcRenderer.send('settings-link', key),
 });

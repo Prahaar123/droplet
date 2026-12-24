@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>droplet settings</title>
+<!-- The look (colours, cards, controls) is island's settings.html
+     (github.com/yatinannam/island, MIT). -->
+<style>
+  /* Windows 11 (Fluent) colors. The window itself is acrylic (backgroundMaterial),
+     so the page only draws cards, controls and the footer band on top of it. */
+  :root {
+    color-scheme: dark;
+    --accent-ui: #fff;   /* the chosen accent, set by the script */
+    --on-accent: #141416;
+    --text: #fff;
+    --text-2: rgba(255, 255, 255, 0.786);
+    --text-3: rgba(255, 255, 255, 0.544);
+    --card: rgba(255, 255, 255, 0.0512);
+    --card-stroke: rgba(0, 0, 0, 0.1);
+    --control: rgba(255, 255, 255, 0.0605);
+    --control-hover: rgba(255, 255, 255, 0.0837);
+    --control-press: rgba(255, 255, 255, 0.0326);
+    --control-stroke: rgba(255, 255, 255, 0.0698);
+    --subtle-hover: rgba(255, 255, 255, 0.0605);
+    --subtle-press: rgba(255, 255, 255, 0.0419);
+    --strong: rgba(255, 255, 255, 0.5442);   /* switch outline, slider track */
+    --switch-off: rgba(0, 0, 0, 0.1);
+    --thumb: #454545;
+    --divider: rgba(255, 255, 255, 0.0837);
+    --footer: rgba(0, 0, 0, 0.2);           /* darker band, like Quick Settings' footer */
+    /* Tint over Windows' acrylic: on its own it is lighter and more see-through
+       than Windows' flyouts. On html, not .panel, so it does not fade with the content. */
+    --tint: rgba(26, 26, 26, 0.6);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --text: rgba(0, 0, 0, 0.896);
+      --text-2: rgba(0, 0, 0, 0.606);
+      --text-3: rgba(0, 0, 0, 0.446);
+      --card: rgba(255, 255, 255, 0.7);
+      --card-stroke: rgba(0, 0, 0, 0.0578);
+      --control: rgba(255, 255, 255, 0.7);
+      --control-hover: rgba(249, 249, 249, 0.5);
+      --control-press: rgba(249, 249, 249, 0.3);
+      --control-stroke: rgba(0, 0, 0, 0.0578);
+      --subtle-hover: rgba(0, 0, 0, 0.0373);
+      --subtle-press: rgba(0, 0, 0, 0.0241);
+      --strong: rgba(0, 0, 0, 0.4458);
+      --switch-off: rgba(0, 0, 0, 0.0241);
+      --thumb: #fff;
+      --divider: rgba(0, 0, 0, 0.0803);
+      --footer: rgba(0, 0, 0, 0.035);
+      --tint: rgba(243, 243, 243, 0.5);
+    }
+  }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text);
+    font: 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    user-select: none; cursor: default;
+  }
+  html { background: var(--tint); }
+  [hidden] { display: none !important; }
+
+  /* Like Windows' own tray flyouts: the panel appears in place and its content
+     fades in; on close the content fades out first (main hides the window after). */
+  .panel { display: flex; flex-direction: column; height: 100%; opacity: 0; transition: opacity 80ms linear; }
+  .shown .panel { opacity: 1; transition: opacity 167ms ease-out; }
+  /* Natural height, so the page can report it; scrolls only on very short screens */
+  .scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 14px; scrollbar-width: thin; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0; }
+  .glyph { width: 20px; height: 16px; flex: none; color: var(--text); }
+  h1 { margin: 0; flex: 1; font-size: 14px; font-weight: 600; }
+  .ver { font-size: 12px; line-height: 16px; color: var(--text-3); }
+  h2 { margin: 14px 4px 6px; font-size: 13px; line-height: 20px; font-weight: 600; }
+
+  /* Settings cards: title and description on the left, the control on the right */
+  .card { background: var(--card); border: 1px solid var(--card-stroke); border-radius: 6px; }
+  header + .card { margin-top: 10px; }
+  .card + .card { margin-top: 6px; }
+  /* Sliders on one line: label, slider, value */
+  .row.slide { gap: 10px; }
+  .row.slide .lab { flex: none; width: 92px; }
+  .row.slide input[type=range] { flex: 1; min-width: 0; width: auto; }
+  .row.slide .value { flex: none; width: 46px; margin-left: 0; text-align: right; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-height: 26px; }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row.stack { flex-direction: column; align-items: stretch; gap: 3px; padding-bottom: 8px; }
+  .row.disabled { opacity: 0.45; pointer-events: none; }
+  .text { flex: 1; min-width: 0; }
+  .desc { font-size: 12px; line-height: 16px; color: var(--text-2); margin-top: 2px; }
+  .line { display: flex; align-items: baseline; gap: 12px; }
+  .value { margin-left: auto; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .state { flex: none; min-width: 24px; text-align: right; }
+
+  button { all: unset; box-sizing: border-box; }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; border-radius: 4px; }
+
+  /* Segmented control */
+  .seg { flex: none; display: flex; padding: 2px; border-radius: 6px; background: var(--control); border: 1px solid var(--control-stroke); }
+  .seg button { padding: 3px 12px; border-radius: 4px; font-size: 13px; line-height: 20px; color: var(--text-2); transition: background 83ms, color 83ms; }
+  .seg button:hover { color: var(--text); background: var(--subtle-hover); }
+  .seg button.on { background: var(--accent-ui); color: var(--on-accent); font-weight: 600; }
+  .seg.disabled { opacity: 0.45; pointer-events: none; }
+
+  /* Standard button */
+  .btn {
+    flex: none; padding: 5px 12px 6px; border-radius: 4px; line-height: 20px; text-align: center;
+    background: var(--control); border: 1px solid var(--control-stroke); transition: background 83ms;
+  }
+  .btn:hover { background: var(--control-hover); }
+  .btn:active { background: var(--control-press); color: var(--text-2); }
+  .btn:disabled { color: var(--text-3); pointer-events: none; }
+
+  /* Slider */
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 20px; margin: 0;
+    background: transparent; --pct: 50%;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--accent-ui) var(--pct), var(--strong) var(--pct));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%;
+    background: radial-gradient(circle, var(--accent-ui) 0 6px, var(--thumb) 6.5px);
+    box-shadow: 0 0 0 1px var(--control-stroke), 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+  input[type=range]:hover::-webkit-slider-thumb { background: radial-gradient(circle, var(--accent-ui) 0 7px, var(--thumb) 7.5px); }
+  input[type=range]:active::-webkit-slider-thumb { background: radial-gradient(circle, var(--accent-ui) 0 5px, var(--thumb) 5.5px); }
+  input[type=range]:focus { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--text); }
+
+  /* Toggle switch */
+  .switch {
+    position: relative; flex: none; width: 40px; height: 20px; border-radius: 10px;
+    border: 1px solid var(--strong); background: var(--switch-off); transition: background 83ms, border-color 83ms;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 6px;
+    background: var(--text-2);
+    transition: left 167ms cubic-bezier(0.55, 0.55, 0, 1), top 83ms, width 83ms, height 83ms, background 83ms;
+  }
+  .switch:hover::after { top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 7px; }
+  .switch:active::after { width: 17px; }
+  .switch.on { background: var(--accent-ui); border-color: var(--accent-ui); }
+  .switch.on::after { left: 23px; background: var(--on-accent); }
+  .switch.on:hover::after { left: 22px; }
+  .switch.on:active::after { left: 19px; }
+
+  header { -webkit-app-region: drag; }
+  header button { -webkit-app-region: no-drag; }
+  .close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 4px; }
+  .close:hover { background: var(--subtle-hover); }
+  .close:active { background: var(--subtle-press); }
+  .close svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.1; }
+  .warn { color: #ff99a4; }
+  @media (prefers-color-scheme: light) { .warn { color: #c42b1c; } }
+
+  /* Accent: a dot per colour, the chosen one ringed. */
+  .dots { display: flex; gap: 8px; }
+  .dots button { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 1px solid var(--control-stroke); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 83ms; }
+  .dots button[aria-pressed="true"] { outline-color: var(--text); border-radius: 50%; }
+  .dots button:focus-visible { outline: 2px dashed var(--text); outline-offset: 2px; border-radius: 50%; }
+  .dots .win { display: grid; place-items: center; color: #fff; }
+  .dots .win svg { width: 10px; height: 10px; fill: currentColor; }
+
+  select {
+    flex: none; padding: 5px 10px 6px; font: inherit; font-size: 13px; color: var(--text); border-radius: 4px;
+    background: var(--control); border: 1px solid var(--control-stroke);
+  }
+  select:hover { background: var(--control-hover); }
+  select:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  select option { color: CanvasText; background: Canvas; }
+
+  /* The round buttons: the four of the panel, then the ones left out. */
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 8px; padding: 10px 0 4px; }
+  .slot { display: flex; flex-direction: column; align-items: center; gap: 4px; touch-action: none; }
+  .slot i { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--control-hover); border: 1px solid var(--control-stroke); transition: background 83ms, scale 167ms; }
+  .slot svg { width: 19px; height: 19px; fill: currentColor; }
+  .slot span { font-size: 11px; line-height: 14px; color: var(--text-2); }
+  .slot.out i { background: transparent; border-style: dashed; border-color: var(--strong); color: var(--text-2); }
+  .slot:hover i { scale: 1.05; }
+  .slot.picked i, .slot.over i { background: var(--accent-ui); color: var(--on-accent); border-style: solid; }
+  .slot.dragging { position: relative; z-index: 2; pointer-events: none; }
+  .slot.dragging i { background: var(--thumb); color: var(--text); }
+  .slot.dragging span { opacity: 0; }
+  .slots .rule { grid-column: 1 / -1; border-top: 1px solid var(--divider); margin: 2px 14px; }
+
+  .keys { min-width: 96px; }
+  .keys.rec { border-color: var(--accent-ui); box-shadow: 0 0 0 1px var(--accent-ui); }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="scroll" id="scroll">
+    <header>
+      <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.500c2.600 3.300 4.500 5.700 4.500 8.200a4.500 4.500 0 0 1-9 0c0-2.500 1.900-4.900 4.500-8.200z" fill="currentColor"/></svg>
+      <h1>droplet</h1>
+      <span class="ver" id="version"></span>
+      <button class="close" id="close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9m0-9l-9 9"/></svg></button>
+    </header>
+
+    <!-- Look -->
+    <div class="card">
+      <div class="row">
+        <div class="text"><div>Background</div><div class="desc" id="lookNote" hidden>Transparency effects are off in Windows.</div></div>
+        <div class="seg" data-seg="look"><button data-value="solid">Solid</button><button data-value="glass">Glass</button></div>
+      </div>
+      <div class="row slide" id="transRow">
+        <span class="lab">Transparency</span>
+        <input type="range" id="transparency" min="0" max="100" step="1" aria-label="Glass transparency">
+        <span class="value" id="transValue"></span>
+      </div>
+      <div class="row">
+        <span class="text">Theme</span>
+        <div class="seg" data-seg="theme"><button data-value="auto">Windows</button><button data-value="dark">Dark</button><button data-value="light">Light</button></div>
+      </div>
+      <div class="row"><span class="text">Accent</span><div class="dots" id="accent"></div></div>
+    </div>
+
+    <!-- Buttons -->
+    <div class="card">
+      <div class="row stack">
+        <div>Buttons</div>
+        <div class="desc" id="slotNote">Drag to swap, or click two of them.</div>
+        <div class="slots" id="slots"></div>
+      </div>
+    </div>
+
+    <!-- Open with -->
+    <div class="card">
+      <div class="row">
+        <span class="text">Position</span>
+        <select id="position" aria-label="Position"><option value="auto">Follow the taskbar</option><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="taskbar">At the taskbar</option></select>
+      </div>
+      <div class="row">
+        <div class="text"><div>Hotkey</div><div class="desc" id="keysNote" role="status" hidden></div></div>
+        <button class="btn keys" id="keys" title="Click, then press the new keys"></button>
+        <button class="switch" id="hotkey" role="switch" aria-label="Open with the hotkey"></button>
+      </div>
+      <div class="row"><span class="text">Click on the tray icon</span><button class="switch" id="trayClick" role="switch" aria-label="Open with the tray icon"></button></div>
+      <div class="row"><span class="text">Top edge of the screen</span><button class="switch" id="hotZone" role="switch" aria-label="Open from the top edge"></button></div>
+      <div class="row"><span class="text">Win+A, instead of Quick Settings</span><button class="switch" id="winA" role="switch" aria-label="Open with Win+A"></button></div>
+    </div>
+
+    <!-- General -->
+    <div class="card">
+      <div class="row"><span class="text">Start with Windows</span><button class="switch" id="startup" role="switch" aria-label="Start with Windows"></button></div>
+      <div class="row"><span class="text">All settings</span><button class="btn" id="reset">Reset to defaults</button></div>
+    </div>
+  </div>
+</div>
+<script src="options.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
