@@ -23,19 +23,27 @@ It works alone, and links up with [island](https://github.com/yatinannam/island)
 | Hotspot | `NetworkOperatorTetheringManager` | Works on Windows 11 |
 | Droplet animation, panel UI | `droplet.js`, `glass.js`, `panel.*` | Works on Windows 11 |
 
-## Run it
+## Install
 
-In PowerShell:
+Download `droplet-setup-<version>.exe` from the [Releases page](https://github.com/Prahaar123/droplet/releases) and run it. It installs for your account only and needs no administrator. It isn't signed, so Windows may show "Windows protected your PC": *More info*, *Run anyway*.
+
+Then press **Ctrl+Alt+C**, click the tray icon, or, if your taskbar hides itself, rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. Right-click the panel or the tray icon for the settings: look, accent colour, the four round buttons, position, hotkey, other ways to open, and an off switch.
+
+droplet collects nothing: [PRIVACY.md](PRIVACY.md). What it accesses: [SECURITY.md](SECURITY.md).
+
+## Build it
+
+Windows 10 or 11 and [Node.js](https://nodejs.org). The C# compiler comes with Windows.
 
 ```powershell
-cd C:\Projects\droplet
 npm install
-npm start
+npm start            # run it; the helper is compiled the first time
+npm test
+npm run dist         # the installer, in dist\
+npm run dist:store   # the Microsoft Store package, in dist\store\
 ```
 
-Then press **Ctrl+Alt+C**, click the tray icon, or rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. Right-click the panel or the tray icon for the settings: look, accent colour, the four round buttons, position, hotkey and other ways to open.
-
-On first run the helper (`helper/ccd.cs`) is compiled into `helper/bin/ccd.exe`. If compiling fails, the error appears in the terminal. Paste it to Claude.
+The Store edition leaves out Dark mode and Night light, which can't work inside a Store package.
 
 Open `panel.html` straight in a browser to preview the animation and UI on sample data.
 
@@ -49,7 +57,11 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `panel.html`, `panel.css`, `panel.js` | The Control Center UI, plus a mock backend for browser preview |
 | `settings/` | The settings window, the settings file and its checks, buttons and accent colours |
 | `helper/ccd.cs` | Windows helper: audio, brightness, radios, Bluetooth, power mode, media keys |
-| `helper/index.js` | Compiles and runs the helper; only lets known command shapes through |
+| `helper/index.js` | Compiles (in development) and runs the helper; only lets known command shapes through |
+| `edition.js` | GitHub or Microsoft Store: what differs |
+| `link.js`, `island.js`, `update.js` | The `prahaar-droplet://` links, finding island, the update notice |
+| `docs/ISLAND-LINK.md` | How droplet and island connect |
+| `build/`, `store/`, `scripts/` | Installer, Store package, icons |
 
 ## Known limits
 

@@ -1,7 +1,11 @@
-// What island gets, against a pipe of our own. Compiles the helper if needed.
+// What island gets, against a pipe of our own. Compiles its own helper: a
+// running droplet keeps the one in helper/bin locked.
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
+const path = require('path');
 const { execFile } = require('child_process');
 const { build } = require('../helper');
 
@@ -10,8 +14,10 @@ const send = (exe, ...args) => new Promise((resolve) => {
   execFile(exe, ['--test-event', ...args], { env: { ...process.env, ISLAND_PIPE: PIPE } }, (_e, out) => resolve(out.trim()));
 });
 
-test('no island: nothing happens; island: one line of JSON per event', async () => {
-  const exe = await build();
+test('no island: nothing happens; island: one line of JSON per event', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droplet-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const exe = await build(false, path.join(dir, 'ccd.exe'));
   assert.strictEqual(await send(exe, 'wifi', 'Home_5G', '1'), 'island is not running');
   let got = '';
   const server = net.createServer((s) => s.setEncoding('utf8').on('data', (d) => { got += d; }).on('error', () => {}));

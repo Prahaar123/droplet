@@ -1,4 +1,5 @@
-// Compiles helper/ccd.cs with the C# compiler that ships with Windows (no SDK
+// In a built app the helper is ready-made, next to the app's own files.
+// In development this compiles helper/ccd.cs with the C# compiler that ships with Windows (no SDK
 // needed; same approach as island, github.com/yatinannam/island, MIT), runs
 // it, and turns its JSON lines into events.
 
@@ -24,11 +25,13 @@ function needsBuild(exe) {
   }
 }
 
-function build(store = false) {
-  const exe = exeFor(store);
+const PACKED = __dirname.includes('app.asar') ? path.join(process.resourcesPath, 'ccd.exe') : '';
+
+function build(store = false, exe = exeFor(store)) {
+  if (PACKED) return Promise.resolve(PACKED);
   return new Promise((resolve, reject) => {
     if (!needsBuild(exe)) return resolve(exe);
-    fs.mkdirSync(BIN_DIR, { recursive: true });
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
     const args = [
       '/nologo', '/optimize+', '/target:exe', '/platform:x64', `/out:${exe}`,
       ...(store ? ['/define:STORE', `/r:${path.join(WINMD, 'Windows.ApplicationModel.winmd')}`] : []),

@@ -6,13 +6,14 @@
 // resting the cursor on the top edge of the screen (the hot zone).
 
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
-  nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences } = require('electron');
+  nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences, net } = require('electron');
 const { execFile } = require('child_process');
 const path = require('path');
 const { Helper } = require('./helper');
 const edition = require('./edition');
 const link = require('./link');
 const island = require('./island');
+const update = require('./update');
 const { Store, goodKeys } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
 
@@ -23,7 +24,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
-app.setAppUserModelId('com.prahaar.droplet');
+if (!STORE) app.setAppUserModelId('com.prahaar.droplet'); // the package has its own
 // The window stays shown (transparent, click-through) while closed. Without
 // this Chromium stops drawing it when another window covers it, and the next
 // open waits for seconds (found in island, see its CLAUDE.md).
@@ -343,6 +344,12 @@ function startWithWindows(on) {
   return helper.send(`startup ${on ? 1 : 0}`);
 }
 
+// GitHub edition only; the Store updates its own. update.js limits it to once a day.
+let updates = null;
+async function checkUpdates() {
+  if (updates && settings.updates && await updates.check()) settingsWin.update();
+}
+
 const findIsland = () => island.find({ hasLink: (url) => !!app.getApplicationNameForProtocol(url) });
 
 // Island's settings where ours are, then ours go: it should feel like one window.
@@ -369,7 +376,8 @@ function settingsPayload() {
   return {
     values: settings, store: STORE, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
     windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), hotkeyTaken,
-    startWithWindows: startsWithWindows(), island: !!findIsland(), version: require('./package.json').version,
+    startWithWindows: startsWithWindows(), island: !!findIsland(),
+    newVersion: updates && settings.updates ? updates.available : '', version: require('./package.json').version,
   };
 }
 
@@ -380,6 +388,7 @@ function apply(old) {
   if (changed('look', 'transparency', 'theme', 'accent', 'buttons')) send('theme', look());
   if (changed('look') && state !== 'closed') sendCapture(screen.getDisplayMatching(win.getBounds()));
   if (changed('hotkey', 'keys')) { setHotkey(); tray.setToolTip(tip()); }
+  if (changed('updates')) checkUpdates();
   if (changed('winA')) helper.send(`wina ${settings.winA ? 1 : 0}`);
   if (changed('hotZone') && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
   if (changed('position') && settingsWin.visible) show('key', screen.getDisplayMatching(win.getBounds())); // drops again, in the new place
@@ -410,6 +419,7 @@ settingsWin = new SettingsWindow({
       case 'island': return openIsland();
       case 'install': return shell.openExternal(island.STORE_PAGE);
       case 'off': return turnOff();
+      case 'download': return shell.openExternal(update.PAGE);
       case 'record':
         if (recording !== !!value) { recording = !!value; setHotkey(); }
         return undefined;
@@ -553,6 +563,11 @@ app.whenReady().then(() => {
   // Also fires when the taskbar starts or stops hiding: the work area changes.
   screen.on('display-metrics-changed', () => helper.send('taskbar'));
   setInterval(tick, TICK_MS);
+  if (!STORE) {
+    updates = new update.Updates({ dir: app.getPath('userData'), version: require('./package.json').version, fetch: net.fetch.bind(net) });
+    setTimeout(checkUpdates, 60 * 1000);
+    setInterval(checkUpdates, 60 * 60 * 1000);
+  }
   const relook = () => { send('theme', look()); settingsWin.update(); };
   nativeTheme.on('updated', relook);
   systemPreferences.on('accent-color-changed', relook);

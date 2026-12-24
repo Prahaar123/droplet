@@ -1,0 +1,10 @@
+<!-- droplet's own link (link.js) -->
+<uap:Extension Category="windows.protocol">
+  <uap:Protocol Name="prahaar-droplet">
+    <uap:DisplayName>droplet</uap:DisplayName>
+  </uap:Protocol>
+</uap:Extension>
+<!-- Start with Windows: off until the user turns it on (Startup in helper/ccd.cs) -->
+<desktop:Extension Category="windows.startupTask" Executable="app\droplet.exe" EntryPoint="Windows.FullTrustApplication">
+  <desktop:StartupTask TaskId="droplet" Enabled="false" DisplayName="droplet by prahaar" />
+</desktop:Extension>

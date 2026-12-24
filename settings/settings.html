@@ -225,6 +225,11 @@
     </div>
 
     <div id="page-cc" role="tabpanel" aria-labelledby="tab-cc">
+    <!-- A new version (GitHub edition) -->
+    <div class="card" id="news" hidden>
+      <div class="row"><span class="text" id="newsText"></span><button class="btn main" id="download">Download</button></div>
+    </div>
+
     <!-- On and off -->
     <div class="card">
       <div class="row">
@@ -284,6 +289,7 @@
     <!-- General -->
     <div class="card">
       <div class="row"><span class="text">Start with Windows</span><button class="switch" id="startup" role="switch" aria-label="Start with Windows"></button></div>
+      <div class="row" id="updatesRow"><div class="text"><div>Check for updates</div><div class="desc">Asks GitHub once a day. Nothing is installed.</div></div><button class="switch" id="updates" role="switch" aria-label="Check for updates"></button></div>
       <div class="row"><span class="text">All settings</span><button class="btn" id="reset">Reset to defaults</button></div>
     </div>
     </div>

@@ -43,6 +43,10 @@
     for (const id of ['hotkey', 'trayClick', 'winA']) setSwitch(id, v[id]);
     setSwitch('hotZone', p.hotZone);
     setSwitch('startup', p.startWithWindows);
+    setSwitch('updates', v.updates);
+    $('updatesRow').hidden = p.store;
+    $('news').hidden = !p.newVersion;
+    $('newsText').textContent = `Version ${p.newVersion} is available`;
     $('version').textContent = `v${p.version}`;
     reportSize();
   }
@@ -217,6 +221,8 @@
   for (const id of ['hotkey', 'trayClick', 'winA']) $(id).addEventListener('click', () => api.set({ [id]: !p.values[id] }));
   $('hotZone').addEventListener('click', () => api.action('hotZone', !p.hotZone));
   $('startup').addEventListener('click', () => api.action('startup', !p.startWithWindows));
+  $('updates').addEventListener('click', () => api.set({ updates: !p.values.updates }));
+  $('download').addEventListener('click', () => api.action('download'));
   let sure = 0;
   const calm = () => { clearTimeout(sure); sure = 0; $('reset').textContent = 'Reset to defaults'; };
   $('reset').addEventListener('click', () => {

@@ -1,7 +1,6 @@
 {
   "name": "droplet",
-  "productName": "droplet",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A macOS-style Control Center for Windows that drops from the top of the screen like water",
   "author": "Prahaar Akkaldevi",
   "license": "MIT",
@@ -9,9 +8,15 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --open",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "icons": "electron scripts/make-icons.js",
+    "build:helper": "node scripts/build-helper.js",
+    "dist": "npm run build:helper && electron-builder --win --x64 --config build/github.js",
+    "dist:store": "npm run build:helper && electron-builder --win --x64 --config build/store.js"
   },
   "devDependencies": {
-    "electron": "^45.5.0"
-  }
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://github.com/Prahaar123/droplet"
 }

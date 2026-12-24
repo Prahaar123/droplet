@@ -16,6 +16,7 @@ const DEFAULTS = {
   keys: 'Ctrl+Alt+C',
   trayClick: true,
   hotZone: null,       // null: on while the taskbar hides itself
+  updates: true,       // GitHub edition: look for a new version once a day
   winA: false,
 };
 
@@ -25,6 +26,7 @@ const CHOICES = {
   accent: Object.keys(ACCENTS),
   position: ['auto', 'top-right', 'top-left', 'taskbar'],
 };
+const SWITCHES = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'boolean' || k === 'hotZone');
 
 // Two of Ctrl, Alt and Shift with a key, or one with an F key. Fewer would take
 // everyday shortcuts such as Ctrl+C away from every app.
@@ -40,7 +42,7 @@ function clean(raw, store = false) {
   const out = { ...DEFAULTS, buttons: defaultButtons(store) };
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(raw[k])) out[k] = raw[k];
-  for (const k of ['hotkey', 'trayClick', 'winA', 'hotZone']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  for (const k of SWITCHES) if (typeof raw[k] === 'boolean') out[k] = raw[k];
   if (Number.isFinite(raw.transparency)) out.transparency = Math.round(Math.min(100, Math.max(0, raw.transparency)));
   if (goodKeys(raw.keys)) out.keys = raw.keys;
   if (Array.isArray(raw.buttons)) {

@@ -25,6 +25,15 @@ test('the defaults are never changed by a caller', () => {
   assert.strictEqual(DEFAULTS.buttons.length, 4);
 });
 
+test('every on/off setting can be switched, and only with true or false', () => {
+  const flags = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'boolean');
+  assert.ok(flags.includes('updates') && flags.includes('winA'));
+  for (const k of [...flags, 'hotZone']) {
+    for (const on of [true, false]) assert.strictEqual(clean({ [k]: on })[k], on, k);
+    assert.strictEqual(clean({ [k]: 1 })[k], DEFAULTS[k], k);
+  }
+});
+
 test('transparency stays in range', () => {
   assert.deepStrictEqual([-5, 1e9, 33.4, NaN].map((t) => clean({ transparency: t }).transparency), [0, 100, 33, 70]);
 });

@@ -8,7 +8,7 @@ The owner works in Windows PowerShell, not WSL.
 
 ## Status
 
-- Five rounds of feedback are built; the fifth is waiting for the owner's review. Where rounds differ, the later one wins.
+- Five rounds of feedback are built, then the own app round below. Where rounds differ, the later one wins.
 - Checked on real hardware (Windows 11, Intel Wi-Fi and Bluetooth audio): brightness, dark mode, night light, hotspot, both radio switches, leaving and rejoining a saved Wi-Fi network, a wrong password, disconnecting and reconnecting headphones, Screen snip, Win+A, the events, the settings window, a hotkey that is taken.
 - **Not tested:** joining a new network with the right password, open, WPA3 and 802.1X networks, Forget; pairing, PIN prompts and removing a Bluetooth device; a taskbar that is really visible, or on the left, right or top (tested with a pretended taskbar state); more than one screen; external monitors (DDC/CI); really locking the PC (only that the right command is run); that Keep awake keeps the screen on (something else on the test PC already did); starting with Windows after a real sign-in (only the registry entry). Volume, mute, output device and power mode were only tried with their current values.
 - `panel.html/css/js`: built to the redesign, then restyled by the second round. `docs/panel-redesign-draft.html` is the old draft.
@@ -78,9 +78,22 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Round buttons:** always four, from seven. The ones with `run` start something in `main.js` (`RUN`) after the panel is gone. Keep awake lasts until droplet quits.
 - **Start with Windows** has to register `electron.exe <project dir>` while unpackaged (`loginItem`), or it starts a bare Electron.
 
+## Own app round (2026-12-25): decisions
+
+- **Two editions** (`edition.js`, as island): GitHub installer and Microsoft Store. The Store one has no Dark mode and no Night light anywhere (inside a package their registry writes stay private): the Display button is beside brightness, Keep awake replaces Night light, the helper is compiled with `STORE`, which leaves their code out, and `helper/index.js` refuses their commands. To try it unpackaged: `$env:DROPLET_EDITION = 'store'; npm start`.
+- **Links** (`link.js`): `prahaar-droplet://open` and `://settings?x=&y=`, in DIP. Any website can call them: they only open a window, never change a setting, and anything that is not exactly this is ignored. Keep it that way. The installer registers them, not the app, so they do nothing in a development copy.
+- **Tabs:** Control Center and Island at the top of the settings, which are 360 wide like island's. `island.js` finds island by its link (which it does not have yet), its Store package or its installer. Until island takes a position, its settings open in its own corner. Never download or run an installer.
+- **Control Center off** removes the startup entry and quits. Nothing may stay behind: the helper leaves when its stdin closes, after 5 s by force.
+- **Updates** (`update.js`, GitHub edition): asks GitHub at most once a day, also counting failures, and only shows a notice whose button opens the fixed releases page. No auto-install.
+- **Packages:** `npm run dist` (installer in `dist/`) and `npm run dist:store` (`dist/store/`). `build/bin` has the helpers, compiled while building; a packaged app never compiles. The identity in `build/store.js` is a placeholder. Neither is signed. The PC's 7-Zip complaint about symbolic links while building the Store package is harmless.
+- **Privacy:** sample names only in code, tests and screenshots (Home_5G, Library_WiFi). The history was rewritten on 2026-12-25 to the owner's GitHub no-reply address. Commit only with that address.
+- Tests: `npm test`. A change to what droplet reads, stores or sends also has to change PRIVACY.md and SECURITY.md.
+
 ## Connection events, for island's peeks
 
 The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 5 s and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected".
+
+It also sends them to island's named pipe (`Island` in `ccd.cs`), with islandctl's checks: same Windows user, identification level only. No island, no message. `docs/ISLAND-LINK.md` is the exact spec; change it together with the code. `ccd.exe --test-event wifi|bt <name> 1|0` sends one by hand. Island 1.1.0 ignores them until its side is made.
 
 droplet shows nothing for them and **must not get a popup of its own**. In island they become small peeks: icon, name, Connected or Disconnected, following island's own rules for fullscreen and Do Not Disturb, with an on/off setting in island's settings.
 
@@ -89,6 +102,8 @@ droplet shows nothing for them and **must not get a popup of its own**. In islan
 ```powershell
 npm install
 npm start      # then Ctrl+Alt+C
+npm test
+npm run dist   # the installer, in dist\
 ```
 Open panel.html in a browser to preview on mock data.
 

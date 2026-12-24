@@ -1,0 +1,40 @@
+# Security policy
+
+## Supported versions
+
+Only the latest release receives fixes.
+
+## Reporting a vulnerability
+
+Please **do not open a public issue** for a security problem. Report it privately on GitHub: *Security* tab, *Report a vulnerability* ([private reporting](https://github.com/Prahaar123/droplet/security/advisories/new)). Include the version, your Windows build, the steps and what you saw.
+
+## What droplet accesses
+
+It runs as you, without administrator rights.
+
+| Area | Access |
+|---|---|
+| Helper | `ccd.exe`, shipped next to the app, started with it and ending with it. It does everything below that Electron can't. It takes one-line commands from the app only, and opens no port or pipe |
+| Wi-Fi | Windows' Native Wifi API: list, join, leave and forget networks, for your account. A password goes to the helper over its standard input and to Windows in memory: never on a command line, in a file, a log or an error message |
+| Bluetooth | Windows' own APIs to find, pair, connect and remove devices. It searches only when you press the button |
+| Sound, brightness, power mode, hotspot, radios | Read while the panel is open, changed when you use the control |
+| Registry (GitHub edition) | Reads and writes Windows' theme values and its Night light record. Its own `Run` value with *Start with Windows* on. The installer registers the `prahaar-droplet` link. All for the current user |
+| Screen content | Only with the *Glass* background: the area behind the open panel, in memory |
+| Keyboard | One hotkey. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
+| Files | `%APPDATA%\droplet`: settings, and when it last looked for an update |
+| Network (GitHub edition) | One HTTPS request a day at most to `api.github.com/repos/Prahaar123/droplet/releases/latest`, which can be turned off. Only the version number in the answer is used; the *Download* button opens a fixed address in your browser. The Store edition makes no requests |
+| Links | `prahaar-droplet://open` and `prahaar-droplet://settings?x=…&y=…` open a window. Any website can call them, so they do nothing else, and everything that is not exactly this is ignored |
+| island | One line of JSON to `\\.\pipe\island-<user>` when Wi-Fi or a Bluetooth device connects or disconnects ([docs/ISLAND-LINK.md](docs/ISLAND-LINK.md)). Only to a program of the same Windows user, which can see who called but not act as them |
+
+*Control Center* off in the settings removes the startup entry and quits: no process, helper or keyboard hook stays.
+
+## Hardening
+
+- The pages run with `contextIsolation` and `sandbox`, without `nodeIntegration`, and load only local files.
+- Whatever a page sends the helper has to match a fixed list of commands (`helper/index.js`). The names of networks and devices are shown as text, never as HTML.
+- The built app can't be used to run other code: Electron's `runAsNode`, `NODE_OPTIONS` and `--inspect` are off, and its code is loaded only from its own archive, whose integrity is checked.
+- The panel is left out of screenshots, recordings and screen shares.
+
+## The installer is not signed
+
+So Windows SmartScreen may warn when you run it. Download it only from this repository's Releases page. Every release asset there shows its SHA-256; compare it with `Get-FileHash droplet-setup-<version>.exe`.
