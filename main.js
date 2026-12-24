@@ -1,16 +1,15 @@
 // droplet: a macOS-style Control Center for Windows that falls from the top
 // of the screen as a water drop and spreads into a panel.
 //
-// One transparent, always-on-top window near the top-right of the display.
-// Opens with Ctrl+Alt+C, the tray icon, or by resting the cursor on the top
-// edge of the screen to the left of the window buttons (the hot zone).
+// One transparent, always-on-top window at the top of the screen or at the
+// taskbar. Opens with Ctrl+Alt+C, the tray icon, Win+A (if chosen), or by
+// resting the cursor on the top edge of the screen (the hot zone).
 
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
   nativeImage, nativeTheme, desktopCapturer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Helper } = require('./helper');
-const wifi = require('./wifi');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -23,10 +22,13 @@ app.setAppUserModelId('com.prahaar.droplet');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 const WIN_W = 420;
+const PANEL_W = 340;
+const PANEL_H = 332; // the main page
 const WIN_H = 1000; // room for long pages, as far as the screen has it
 const HOTKEY = 'Ctrl+Alt+C';
 // Hot zone: the top 3 px of the screen, from 540 px to 150 px left of the right
 // edge. That keeps it clear of the minimize, maximize and close buttons.
+// Mirrored when the panel opens top left.
 const ZONE_LEFT = 540;
 const ZONE_RIGHT = 150;
 const ZONE_H = 3;
@@ -62,7 +64,18 @@ let clickedAway = 0;   // when a click outside last closed the panel
 let afterClose = null; // runs when the panel is gone from the screen
 let safe = null;       // where the cursor may be besides the panel without closing it
 let entered = false;   // the cursor has been on the panel (or came from the hot zone)
-let settings = { hotZone: true, look: 'solid' }; // look: 'solid' | 'glass'
+let pinned = false;    // a password is being typed or a pairing question is open
+let spot = null;       // where the panel is in the window, for the page
+let taskbar = { autohide: true, edge: 'bottom', size: 48 }; // from the helper; size in pixels
+let settings = {
+  look: 'solid',       // 'solid' | 'glass'
+  position: 'auto',    // 'auto' (follows the taskbar) | 'top-right' | 'top-left' | 'taskbar'
+  hotkey: true,
+  trayClick: true,
+  winA: false,
+  hotZone: null,       // null: on when the taskbar hides itself
+};
+const hotZoneOn = () => (settings.hotZone === null ? taskbar.autohide : settings.hotZone);
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -115,7 +128,7 @@ function createWindow() {
   setMouse(false);
   win.webContents.on('did-finish-load', () => {
     send('theme', look());
-    place(screen.getPrimaryDisplay());
+    place(screen.getPrimaryDisplay(), 'zone');
     win.showInactive();
   });
   win.loadFile('panel.html');
@@ -139,10 +152,44 @@ function inside(p, margin = 0, r = panelRect) {
   return !!r && p.x >= r.x - margin && p.x <= r.x + r.w + margin && p.y >= r.y - margin && p.y <= r.y + r.h + margin;
 }
 
-function place(d) {
-  const wa = d.workArea;
-  const height = Math.min(WIN_H, wa.y + wa.height - d.bounds.y);
-  const b = { x: d.bounds.x + d.bounds.width - WIN_W - 6, y: d.bounds.y, width: WIN_W, height };
+// Where to open. A visible taskbar has the tray icon to open from, so the panel
+// comes out of the bar there; with a hidden one it falls from the top. The hot
+// zone is at the top, so what it opens is there too.
+function position(how) {
+  const p = settings.position === 'auto' ? (taskbar.autohide ? 'top-right' : 'taskbar') : settings.position;
+  return how === 'zone' && p === 'taskbar' ? 'top-right' : p;
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function place(d, how) {
+  const wa = d.workArea, s = d.bounds;
+  const pos = position(how);
+  let b;
+  if (pos !== 'taskbar') {
+    const left = pos === 'top-left';
+    b = { x: left ? s.x + 6 : s.x + s.width - WIN_W - 6, y: wa.y, width: WIN_W, height: Math.min(WIN_H, wa.height) };
+    spot = { origin: 'top', x: left ? 30 : WIN_W - PANEL_W - 30, top: 10 };
+  } else {
+    const { edge } = taskbar;
+    const bar = Math.round(taskbar.size / screen.getPrimaryDisplay().scaleFactor);
+    // Above our icon. In the overflow or on another screen: at the clock's end.
+    const t = tray.getBounds();
+    const cx = t.x + t.width / 2, cy = t.y + t.height / 2;
+    // (While the bar hides, its icons are just past the screen's edge.)
+    const here = t.width > 0 && cx >= s.x - bar && cx < s.x + s.width + bar && cy >= s.y - bar && cy < s.y + s.height + bar;
+    if (edge === 'bottom' || edge === 'top') {
+      const px = Math.round(clamp((here ? cx : s.x + s.width) - PANEL_W / 2, s.x + 12, s.x + s.width - PANEL_W - 12));
+      const height = Math.min(WIN_H, s.height - bar);
+      b = { x: px - 40, y: edge === 'top' ? s.y + bar : s.y + s.height - bar - height, width: WIN_W, height };
+      spot = edge === 'top' ? { origin: 'top', x: 40, top: 10 } : { origin: 'bottom', x: 40, bottom: 10 };
+    } else {
+      const height = Math.min(WIN_H, s.height);
+      const below = clamp(Math.round(s.y + s.height - (here ? cy : s.y + s.height) - PANEL_H / 2), 12, 40);
+      b = { x: edge === 'left' ? s.x + bar : s.x + s.width - bar - WIN_W, y: s.y + s.height - height, width: WIN_W, height };
+      spot = { origin: edge, x: edge === 'left' ? 10 : WIN_W - PANEL_W - 10, bottom: below };
+    }
+  }
   const now = win.getBounds();
   if (['x', 'y', 'width', 'height'].some((k) => b[k] !== now[k])) win.setBounds(b);
 }
@@ -174,25 +221,22 @@ function open(how) {
   state = 'opening';
   afterClose = null;
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  place(d);
+  place(d, how);
   win.show();
   win.focus();
   leaveSince = 0;
   // From the hot zone: the way along the edge to the panel is fine too. With
   // the hotkey or the tray the cursor is elsewhere, so it has to come here first.
   entered = how === 'zone';
-  safe = entered ? { x: d.bounds.x + d.bounds.width - ZONE_LEFT, y: d.bounds.y, w: ZONE_LEFT, h: 60 } : null;
+  safe = entered ? { x: position(how) === 'top-left' ? d.bounds.x : d.bounds.x + d.bounds.width - ZONE_LEFT, y: d.bounds.y, w: ZONE_LEFT, h: 60 } : null;
   hintSent = 0;
   held = false;
-  send('open', {
-    ...look(),
-    how,
-  });
+  pinned = false;
+  send('open', { ...look(), place: spot });
   sendCapture(d);
   helper.send('mouse 1');
   helper.send('watch 1');
   helper.send('refresh');
-  refreshWifi();
 }
 
 function close() {
@@ -234,22 +278,14 @@ function toggle(how) {
   else open(how);
 }
 
-async function refreshWifi() {
-  try {
-    send('wifi', await wifi.details());
-  } catch (e) {
-    console.error('wifi:', e.message);
-  }
-}
-
 // Cursor poller: the hot zone, and closing when the panel never got focus
 // (Windows can refuse focus to a window that opens without a click or key).
 function tick() {
   const p = screen.getCursorScreenPoint();
   const d = screen.getDisplayNearestPoint(p);
-  const right = d.bounds.x + d.bounds.width;
   const dy = p.y - d.bounds.y;
-  const inRange = p.x >= right - ZONE_LEFT && p.x <= right - ZONE_RIGHT;
+  const dx = position('zone') === 'top-left' ? p.x - d.bounds.x : d.bounds.x + d.bounds.width - p.x;
+  const inRange = dx >= ZONE_RIGHT && dx <= ZONE_LEFT;
   const inZone = inRange && dy < ZONE_H;
   const now = Date.now();
   const isOpen = state === 'open' || state === 'opening';
@@ -257,12 +293,12 @@ function tick() {
   setMouse(isOpen && (held || inside(p, 12)));
 
   if (!inZone) { zoneSince = 0; zoneArmed = true; }
-  if (settings.hotZone && state === 'closed') {
+  if (hotZoneOn() && state === 'closed') {
     const level = inRange && zoneArmed && dy < HINT_H ? Math.round((1 - dy / HINT_H) * 50) / 50 : 0;
     if (level !== hintSent) {
-      if (!hintSent) place(d);
+      if (!hintSent) place(d, 'zone');
       hintSent = level;
-      send('hint', level);
+      send('hint', { level, place: spot });
     }
     if (inZone && zoneArmed) {
       if (!zoneSince) { zoneSince = now; sendCapture(d); } // a head start for the glass
@@ -273,16 +309,24 @@ function tick() {
   // Close when the cursor leaves, like island.
   if (state === 'open' && panelRect) {
     if (inside(p)) { entered = true; safe = null; }
-    if (!entered || held || inside(p, LEAVE_PAD) || inside(p, LEAVE_PAD, safe)) leaveSince = 0;
+    if (!entered || held || pinned || inside(p, LEAVE_PAD) || inside(p, LEAVE_PAD, safe)) leaveSince = 0;
     else if (!leaveSince) leaveSince = now;
     else if (now - leaveSince > CLOSE_DELAY_MS) close();
   }
 }
 
-function setLook(key) {
-  settings.look = key;
+function setHotkey() {
+  globalShortcut.unregister(HOTKEY);
+  if (settings.hotkey && !globalShortcut.register(HOTKEY, () => toggle('key'))) console.error(`${HOTKEY} is taken by another app`);
+}
+
+function set(key, value) {
+  settings[key] = value;
   saveSettings();
-  send('theme', look());
+  if (key === 'look') send('theme', look());
+  if (key === 'hotkey') setHotkey();
+  if (key === 'winA') helper.send(`wina ${value ? 1 : 0}`);
+  if (key === 'hotZone' && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
 }
 
 function buildTray() {
@@ -290,24 +334,32 @@ function buildTray() {
   tray = new Tray(icon);
   tray.setToolTip(`droplet (${HOTKEY})`);
   // Pressing the icon while open already closed the panel as a click outside.
-  tray.on('click', () => { if (Date.now() - clickedAway > 500) toggle('tray'); });
+  tray.on('click', () => { if (settings.trayClick && Date.now() - clickedAway > 500) toggle('tray'); });
+  const pick = (key, list) => list.map(([value, label]) => ({
+    label, type: 'radio', checked: settings[key] === value, click: () => set(key, value),
+  }));
+  const check = (key, label) => ({ label, type: 'checkbox', checked: settings[key], click: (item) => set(key, item.checked) });
   const menu = () => Menu.buildFromTemplate([
     { label: 'Open', click: () => open('tray') },
     { type: 'separator' },
     {
-      label: 'Open from the top edge of the screen', type: 'checkbox', checked: settings.hotZone,
-      click: (item) => {
-        settings.hotZone = item.checked;
-        if (!item.checked && hintSent) { hintSent = 0; send('hint', 0); }
-        saveSettings();
-      },
+      label: 'Position',
+      submenu: pick('position', [['auto', 'Follow the taskbar'], ['top-right', 'Top right'], ['top-left', 'Top left'], ['taskbar', 'At the taskbar']]),
     },
     {
-      label: 'Background',
-      submenu: [['solid', 'Solid'], ['glass', 'Glass']].map(([key, label]) => ({
-        label, type: 'radio', checked: settings.look === key, click: () => setLook(key),
-      })),
+      label: 'Open with',
+      submenu: [
+        check('hotkey', HOTKEY),
+        check('trayClick', 'Tray icon'),
+        {
+          label: 'Top edge of the screen', type: 'checkbox', checked: hotZoneOn(),
+          // Back to the default choice: follow the taskbar again.
+          click: (item) => set('hotZone', item.checked === taskbar.autohide ? null : item.checked),
+        },
+        check('winA', 'Win+A, instead of Quick Settings'),
+      ],
     },
+    { label: 'Background', submenu: pick('look', [['solid', 'Solid'], ['glass', 'Glass']]) },
     {
       label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
@@ -320,9 +372,22 @@ function buildTray() {
 
 function startHelper() {
   helper = new Helper();
-  helper.on('message', (msg) => { if (msg.type === 'down') clicked(); else send('state', msg); });
+  helper.on('message', (msg) => {
+    switch (msg.type) {
+      case 'down': return clicked();
+      case 'wina': return toggle('key');
+      case 'taskbar': taskbar = msg; return;
+      // Wi-Fi or a Bluetooth device came or went: { kind, name, connected }.
+      // For island's peeks after the port; droplet shows nothing (CLAUDE.md).
+      case 'event': return;
+      default: send('state', msg);
+    }
+  });
   helper.on('error', (e) => console.error('helper:', e.message));
-  helper.on('ready', () => { if (state === 'open' || state === 'opening') { helper.send('mouse 1'); helper.send('watch 1'); helper.send('refresh'); } });
+  helper.on('ready', () => {
+    if (settings.winA) helper.send('wina 1');
+    if (state === 'open' || state === 'opening') { helper.send('mouse 1'); helper.send('watch 1'); helper.send('refresh'); }
+  });
   helper.start();
 }
 
@@ -336,6 +401,11 @@ ipcMain.on('opened', () => { if (state === 'opening') state = 'open'; });
 ipcMain.on('closed', () => { if (state === 'closing') hidden(); });
 ipcMain.on('close', () => close());
 ipcMain.on('hold', (_e, on) => { held = !!on; });
+ipcMain.on('pin', (_e, on) => {
+  pinned = !!on;
+  // Done typing with the cursor elsewhere: stay, so the result can be seen.
+  if (!on && !inside(screen.getCursorScreenPoint())) entered = false;
+});
 
 ipcMain.on('panel-rect', (_e, r) => {
   if (!win || !r || ![r.x, r.y, r.w, r.h].every(Number.isFinite)) return;
@@ -345,19 +415,6 @@ ipcMain.on('panel-rect', (_e, r) => {
   const p = screen.getCursorScreenPoint();
   if (inside(p) && !inside(p, 0, next)) safe = panelRect;
   panelRect = next;
-});
-
-// netsh only reads the list Windows already has, so ask for a new scan and
-// read it again once that is done (drivers have 4 s to finish).
-ipcMain.on('wifi-refresh', () => {
-  refreshWifi();
-  helper.send('scan');
-  setTimeout(refreshWifi, 4000);
-});
-ipcMain.on('wifi-connect', async (_e, ssid) => {
-  const ok = await wifi.connect(ssid);
-  if (!ok) shell.openExternal(SETTINGS_LINKS.wifi);
-  setTimeout(refreshWifi, 2500);
 });
 
 ipcMain.on('settings-link', (_e, key) => {
@@ -379,7 +436,9 @@ app.whenReady().then(() => {
   createWindow();
   buildTray();
   startHelper();
-  if (!globalShortcut.register(HOTKEY, () => toggle('key'))) console.error(`${HOTKEY} is taken by another app`);
+  setHotkey();
+  // Also fires when the taskbar starts or stops hiding: the work area changes.
+  screen.on('display-metrics-changed', () => helper.send('taskbar'));
   setInterval(tick, TICK_MS);
   nativeTheme.on('updated', () => send('theme', look()));
   if (process.argv.includes('--open')) setTimeout(() => open('key'), 600);

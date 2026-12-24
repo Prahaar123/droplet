@@ -4,8 +4,8 @@
 // gravity (stretching as it speeds up), splashes where the panel will be and
 // spreads into it on a spring, throwing a few small droplets that merge back.
 // Closing: the panel pulls together into a drop that rises back into the edge
-// and is absorbed. `origin` picks the edge: 'top' (falls down) or 'bottom'
-// (rises up), so the same motion works for things that come from the taskbar.
+// and is absorbed. `origin` picks the edge, 'top', 'bottom', 'left' or
+// 'right', so the same motion works for a taskbar on any side.
 //
 // This file is only the motion. Every frame `onFrame(droplet)` is called, and
 // `shapes()` says what the liquid looks like: a rounded body, a bulge at the
@@ -64,12 +64,19 @@
 
     get isOpen() { return this.phase === 'open' || this.phase === 'splat' || this.phase === 'flow'; }
 
+    // From the left or right edge it is the same motion with x and y swapped:
+    // swapped on the way in here, and back again in shapes().
+    get _side() { return this.origin === 'left' || this.origin === 'right'; }
+    get _near() { return this.origin === 'top' || this.origin === 'left'; }
+    get _span() { return this._side ? this.host.clientWidth : this.host.clientHeight; }
+    _in(r) { return this._side ? { x: r.y, y: r.x, w: r.h, h: r.w } : { ...r }; }
+
     // y measured from the origin edge, inward. Converts to host coordinates.
-    _y(y) { return this.origin === 'top' ? y : this.host.clientHeight - y; }
-    _oy(screenY) { return this.origin === 'top' ? screenY : this.host.clientHeight - screenY; }
+    _y(y) { return this._near ? y : this._span - y; }
+    _oy(screenY) { return this._near ? screenY : this._span - screenY; }
 
     open(rect) {
-      this.rect = { ...rect };
+      rect = this.rect = this._in(rect);
       this._resolveClose && this._resolveClose();
       return new Promise((resolve) => {
         this._resolveOpen = resolve;
@@ -93,7 +100,7 @@
         this.anchorX = rect.x + rect.w / 2;
         // Lands just inside the panel's near edge, so the fall is short, and
         // spreads from there.
-        this.impact = this._oy(this.origin === 'top' ? rect.y : rect.y + rect.h) + D * 1.3;
+        this.impact = this._oy(this._near ? rect.y : rect.y + rect.h) + D * 1.3;
         this.cx.jump(this.anchorX);
         this.cy.jump(-D * 0.4);
         this.w.jump(D * 0.3); this.h.jump(D * 0.3);
@@ -140,7 +147,7 @@
 
     // Follow a panel that changes size while open (a section expanding).
     resize(rect) {
-      this.rect = { ...rect };
+      rect = this.rect = this._in(rect);
       if (this.phase !== 'open' && this.phase !== 'flow') return; // still opening: it reads rect as it goes
       this.anchorX = rect.x + rect.w / 2;
       this.cx.set(rect.x + rect.w / 2, 320, 32);
@@ -283,7 +290,7 @@
     // Where island's spring has the panel now; its top edge stays put.
     _size() {
       const r = this.rect, h = r.h * this.u.x;
-      const edge = this.origin === 'top' ? r.y : this.host.clientHeight - r.y - r.h;
+      const edge = this._near ? r.y : this._span - r.y - r.h;
       return [r.w * this.u.x, h, edge + h / 2];
     }
 
@@ -324,9 +331,10 @@
       const size = clamp((Math.min(w, h) - D * 1.6) / (D * 4), 0, 1);
       const cy = this._y(this.cy.x);
       const hint = this.phase === 'hint';
-      return {
+      const s = {
+        side: this._side,
         body: hint ? null : { x: this.cx.x - w / 2, y: cy - h / 2, w, h, r: Math.min(half, lerp(half, this.radius, size)) },
-        ax: this.anchorX, edge: this._y(0), dir: this.origin === 'top' ? 1 : -1,
+        ax: this.anchorX, edge: this._y(0), dir: this._near ? 1 : -1,
         mw: Math.max(this.mw.x, 0), mh: Math.max(this.mh.x, 0),
         splash: this.splash.map((s) => ({ x: s.x, y: this._y(s.y), r: s.r * clamp(s.life / 0.2, 0.3, 1) })),
         goo: this.phase !== 'open' && !hint,
@@ -334,6 +342,12 @@
         size,
         alpha: hint ? 0.55 + 0.45 * this.level : 1, // faint until the cursor is close
       };
+      if (this._side) {
+        const b = s.body;
+        if (b) s.body = { x: b.y, y: b.x, w: b.h, h: b.w, r: b.r };
+        s.splash = s.splash.map((d) => ({ x: d.y, y: d.x, r: d.r }));
+      }
+      return s;
     }
 
     _finishOpen() { const r = this._resolveOpen; this._resolveOpen = null; if (r) r(); }

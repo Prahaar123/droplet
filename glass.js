@@ -165,7 +165,10 @@
       p.bezierCurveTo(a + w * 0.48, e + h, a + w * 0.5, e, a + w, e);
       p.lineTo(a + w, e - 2 * k);
       p.closePath();
-      return p;
+      if (!s.side) return p;
+      const q = new Path2D();
+      q.addPath(p, new DOMMatrix([0, 1, 1, 0, 0, 0])); // x and y swapped
+      return q;
     }
 
     _body(b, inset = 0) {
