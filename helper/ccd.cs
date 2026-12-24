@@ -93,6 +93,7 @@ static class Program {
         SafeRun(delegate () { Handle(c); });
       }
     }
+    SafeRun(Wlan.Undo);
     Monitors.Release();
     return 0;
   }
@@ -785,6 +786,8 @@ static class Wlan {
   static int attempt;
   static uint reason;
   static readonly ManualResetEvent done = new ManualResetEvent(false);
+  static readonly object turn = new object(); // one attempt at a time
+  static Action undo; // takes back the profile of an attempt that did not work
 
   class Net { public string id, ssid, profile; public int signal, auth, cipher; public bool secure, saved, current; }
 
@@ -925,6 +928,22 @@ static class Wlan {
   // Joins a network. `key` is null for a saved or open one. Blocks until it
   // worked or not, so it runs in the background; a newer attempt replaces it.
   public static void Join(string id, string key) {
+    int mine;
+    lock (gate) { mine = ++attempt; done.Set(); } // the one before gives up and cleans up first
+    lock (turn) {
+      lock (gate) if (mine != attempt) return;
+      try { Try(mine, id, key); } finally { Undo(); }
+    }
+  }
+
+  // Also when the app quits halfway: a wrong password must not stay behind.
+  public static void Undo() {
+    Action a;
+    lock (gate) { a = undo; undo = null; }
+    if (a != null) a();
+  }
+
+  static void Try(int mine, string id, string key) {
     if (!Open() || !hasIface) return;
     bool denied;
     var net = Networks(out denied).Find(delegate (Net n) { return n.id == id; });
@@ -933,8 +952,7 @@ static class Wlan {
     bool fresh = !net.saved || key != null;
     if (fresh && (kind == "company" || kind == "other" || (kind == "key" && key == null))) { Joined(id, "failed", "unsupported"); return; }
 
-    int mine;
-    lock (gate) { mine = ++attempt; joining = id; reason = 0; done.Reset(); }
+    lock (gate) { if (mine != attempt) return; joining = id; reason = 0; done.Reset(); }
     Joined(id, "connecting", null);
     string profile = net.saved ? net.profile : null;
     string before = null; // a saved profile whose password gets replaced
@@ -944,6 +962,11 @@ static class Wlan {
       // A new network never overwrites a profile that happens to have its name.
       uint r = WlanSetProfile(handle, ref iface, 0, Xml(net, profile, key), null, net.saved, IntPtr.Zero, out why);
       if (r != 0) { Finish(mine, id, key != null && r != 183 ? "password" : "failed", r == 183 ? "name taken" : "profile " + why); return; }
+      lock (gate) undo = delegate () {
+        uint w;
+        if (before != null) WlanSetProfile(handle, ref iface, 0, before, null, true, IntPtr.Zero, out w);
+        else WlanDeleteProfile(handle, ref iface, profile, IntPtr.Zero);
+      };
     }
     var p = new WLAN_CONNECTION_PARAMETERS { profile = profile, bssType = 1 };
     uint c = WlanConnect(handle, ref iface, ref p, IntPtr.Zero);
@@ -951,13 +974,8 @@ static class Wlan {
     uint got;
     bool latest;
     lock (gate) { latest = mine == attempt; got = reason; }
-    if (heard && latest && got == 0) { Finish(mine, id, "connected", null); return; }
-    // It did not work: leave nothing behind, and put back what was there.
-    if (fresh) {
-      uint why;
-      if (before != null) WlanSetProfile(handle, ref iface, 0, before, null, true, IntPtr.Zero, out why);
-      else WlanDeleteProfile(handle, ref iface, profile, IntPtr.Zero);
-    }
+    if (heard && latest && got == 0) { lock (gate) undo = null; Finish(mine, id, "connected", null); return; }
+    Undo(); // leave nothing behind, and put back what was there
     if (latest) Finish(mine, id, kind == "key" && heard && BadKey(got) ? "password" : "failed", c != 0 ? "error " + c : heard ? "reason " + got.ToString("x") : "timeout");
   }
 
@@ -1187,6 +1205,7 @@ static class Bt {
     if (d == null || !BtAudio.Can(d.container)) { Result(op, id, "failed", "not possible"); return; }
     Result(op, id, "busy");
     BtAudio.Send(d.container, on);
+    if (!on) { Thread.Sleep(400); DropLink(id); }
     var sw = Stopwatch.StartNew();
     while (sw.ElapsedMilliseconds < 12000) {
       Thread.Sleep(300);
@@ -1195,6 +1214,24 @@ static class Bt {
     }
     Result(op, id, "failed", "timeout");
   }
+
+  // The audio driver's disconnect stops the sound but can leave the link up, and
+  // then Windows still counts the device as connected. This ends the link too.
+  static void DropLink(string id) {
+    int size = 4; // BLUETOOTH_FIND_RADIO_PARAMS: just its own size
+    IntPtr radio, find = BluetoothFindFirstRadio(ref size, out radio);
+    if (find == IntPtr.Zero) return;
+    long address = Convert.ToInt64(id, 16);
+    int got;
+    DeviceIoControl(radio, 0x41000C /* IOCTL_BTH_DISCONNECT_DEVICE */, ref address, 8, IntPtr.Zero, 0, out got, IntPtr.Zero);
+    CloseHandle(radio);
+    BluetoothFindRadioClose(find);
+  }
+
+  [DllImport("bthprops.cpl", SetLastError = true)] static extern IntPtr BluetoothFindFirstRadio(ref int parameters, out IntPtr radio);
+  [DllImport("bthprops.cpl")] static extern bool BluetoothFindRadioClose(IntPtr find);
+  [DllImport("kernel32.dll")] static extern bool DeviceIoControl(IntPtr h, uint code, ref long input, int inputSize, IntPtr output, int outputSize, out int got, IntPtr overlapped);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
   public static void Remove(string id) {
     var d = Find(id);
@@ -1528,7 +1565,7 @@ static class Night {
     // Bytes 10-14: when it changed, Unix seconds, 7 bits per byte. Windows
     // ignores a record that is not newer than its own.
     long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-    for (int i = 10; i < 15; i++) { b[i] = (byte)((t & 0x7f) | (i < 14 ? 0x80 : 0)); t >>= 7; }
+    for (int i = 10; i < 15; i++) { b[i] = (byte)((t & 0x7f) | (i < 14 ? 0x80L : 0L)); t >>= 7; }
     using (var k = Registry.CurrentUser.OpenSubKey(KeyPath, true)) k.SetValue("Data", b.ToArray(), RegistryValueKind.Binary);
   }
 }

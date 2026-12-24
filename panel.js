@@ -318,6 +318,12 @@
     }
   }
 
+  // Windows forgets networks it has not heard for a while: keep looking, but only
+  // while the list is on screen, and not in the middle of a join.
+  setInterval(() => {
+    if (page === 'wifi' && panel.classList.contains('shown') && S.wifi.on && !(S.wifi.join && S.wifi.join.state === 'connecting')) cc.cmd('scan');
+  }, 10000);
+
   // ---- Bluetooth
 
   const STEP = {
