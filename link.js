@@ -25,12 +25,15 @@ function fromArgs(argv) {
   return url === undefined ? undefined : parse(url);
 }
 
-// Keeps a window of w x h fully inside the work area.
-function keepIn(work, x, y, w, h) {
-  return {
-    x: Math.max(work.x, Math.min(x, work.x + work.width - w)),
-    y: Math.max(work.y, Math.min(y, work.y + work.height - h)),
-  };
+// Where a window of w x h goes for a top left corner of x, y. The top edge stays
+// there: what does not fit below it makes the window shorter (the page scrolls),
+// `margin` above the end of the work area. Only when next to nothing would be
+// left does it move up.
+const MIN_HEIGHT = 240;
+function placeAt(work, { x, y }, w, h, margin = 0) {
+  const end = work.y + work.height - margin;
+  const top = Math.max(work.y, Math.min(y, end - Math.min(h, MIN_HEIGHT)));
+  return { x: Math.max(work.x, Math.min(x, work.x + work.width - w)), y: top, width: w, height: Math.min(h, end - top) };
 }
 
-module.exports = { SCHEME, parse, fromArgs, keepIn };
+module.exports = { SCHEME, parse, fromArgs, placeAt };

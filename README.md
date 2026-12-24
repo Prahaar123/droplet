@@ -21,13 +21,13 @@ It works alone, and connects with [island](https://github.com/yatinannam/island)
 
 ## Install
 
-1. Download `droplet-setup-1.0.0.exe` from the [Releases page](https://github.com/Prahaar123/droplet/releases/latest).
+1. Download `droplet-setup-<version>.exe` from the [Releases page](https://github.com/Prahaar123/droplet/releases/latest).
 2. Run it. It installs for your account only and needs no administrator.
 
 **The installer isn't signed**, so Windows may show "Windows protected your PC". Choose *More info*, then *Run anyway*. To be sure you have the right file, compare its SHA-256 with the one in the release notes:
 
 ```powershell
-Get-FileHash .\droplet-setup-1.0.0.exe
+Get-FileHash .\droplet-setup-*.exe
 ```
 
 If Smart App Control is on, Windows blocks unsigned installers and there is no Run anyway option. Please don't turn it off just for droplet.

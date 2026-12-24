@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { parse, fromArgs, keepIn } = require('../link');
+const { parse, fromArgs, placeAt } = require('../link');
 
 test('the two links', () => {
   assert.deepStrictEqual(parse('prahaar-droplet://open'), { what: 'open' });
@@ -25,10 +25,15 @@ test('a bad link is not the same as no link', () => {
   assert.deepStrictEqual(fromArgs(['droplet.exe', '--', 'prahaar-droplet://open/']), { what: 'open' });
 });
 
-test('a position is kept on the screen, also left of the main one', () => {
+test('the top edge stays where it was asked; a window too tall for it gets shorter', () => {
   const work = { x: 0, y: 0, width: 1920, height: 1040 };
-  assert.deepStrictEqual(keepIn(work, 100, 200, 380, 640), { x: 100, y: 200 });
-  assert.deepStrictEqual(keepIn(work, 99999, 99999, 380, 640), { x: 1540, y: 400 });
-  assert.deepStrictEqual(keepIn(work, -99999, -5, 380, 640), { x: 0, y: 0 });
-  assert.deepStrictEqual(keepIn({ x: -1280, y: 0, width: 1280, height: 720 }, -1000, 50, 380, 640), { x: -1000, y: 50 });
+  const at = (x, y, h = 640, area = work) => { const b = placeAt(area, { x, y }, 360, h, 12); return [b.x, b.y, b.width, b.height]; };
+  assert.deepStrictEqual(at(100, 200), [100, 200, 360, 640]);
+  assert.deepStrictEqual(at(100, 388), [100, 388, 360, 640], 'just fits');
+  assert.deepStrictEqual(at(100, 500), [100, 500, 360, 528], 'shorter, not higher');
+  assert.deepStrictEqual(at(100, 279, 951), [100, 279, 360, 749]);
+  assert.deepStrictEqual(at(99999, 99999), [1560, 788, 360, 240], 'off the screen: the least it can be');
+  assert.deepStrictEqual(at(100, 1000, 150), [100, 878, 360, 150], 'a short window whole');
+  assert.deepStrictEqual(at(-99999, -5), [0, 0, 360, 640]);
+  assert.deepStrictEqual(at(-1000, 50, 640, { x: -1280, y: 0, width: 1280, height: 720 }), [-1000, 50, 360, 640]);
 });

@@ -8,7 +8,7 @@
 
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
-const { keepIn } = require('../link');
+const { placeAt } = require('../link');
 
 const W = 360; // as wide as island's, which can take its place
 const MARGIN = 12;
@@ -24,6 +24,7 @@ class SettingsWindow {
     this.ready = false;  // the page is drawn and has said how tall it is
     this.wanted = false; // to be shown as soon as it is
     this.at = null;      // where a link wants it, for the next show
+    this.corner = null;  // where it was put for one: the top edge stays there
     const mine = (e) => this.win && !this.win.isDestroyed() && e.sender === this.win.webContents;
     ipcMain.handle('cc-settings-get', (e) => (mine(e) ? host.payload() : null));
     ipcMain.on('cc-settings-set', (e, patch) => { if (mine(e) && patch && typeof patch === 'object') host.set(patch); });
@@ -62,21 +63,27 @@ class SettingsWindow {
     this.win.on('blur', () => setTimeout(() => {
       if (this.visible && !this.win.isFocused() && Date.now() - this.shownAt > 400 && !this.host.keepOpen()) this.hide();
     }, 60));
+    this.win.on('will-move', () => { this.corner = null; }); // dragged away
     this.win.on('closed', () => { this.win = null; this.ready = this.wanted = false; clearTimeout(this.hideTimer); this.hideTimer = null; this.host.hidden(); }); // Alt+F4
   }
 
   // In the middle of the screen: free of the panel in every position it can have.
   // Only a new height moves it once it is shown (it can be dragged).
-  // `at`: its top left there instead, where island's settings were.
-  _fit(d, at) {
+  // With `corner` its top left is there instead, where island's settings were,
+  // and stays there: too tall, it gets shorter and scrolls.
+  _fit(d) {
     if (!this.win || this.win.isDestroyed()) return;
     const now = this.win.getContentBounds();
     const work = (d || screen.getDisplayMatching(now)).workArea;
+    if (this.corner) return this._bounds(placeAt(work, this.corner, W, this.height, MARGIN));
     const height = Math.min(this.height, work.height - MARGIN * 2);
-    const b = d
+    return this._bounds(d
       ? { x: Math.round(work.x + (work.width - W) / 2), y: Math.round(work.y + (work.height - height) / 2), width: W, height }
-      : { x: now.x, y: Math.max(work.y + MARGIN, Math.min(now.y, work.y + work.height - height - MARGIN)), width: W, height };
-    if (d && at) Object.assign(b, keepIn(work, at.x, at.y, W, height));
+      : { x: now.x, y: Math.max(work.y + MARGIN, Math.min(now.y, work.y + work.height - height - MARGIN)), width: W, height });
+  }
+
+  _bounds(b) {
+    const now = this.win.getContentBounds();
     if (['x', 'y', 'width', 'height'].some((k) => b[k] !== now[k])) this.win.setContentBounds(b);
   }
 
@@ -90,7 +97,10 @@ class SettingsWindow {
     this.update();
     const to = this.at;
     this.at = null;
-    if (to || !this.win.isVisible()) this._fit(screen.getDisplayNearestPoint(to || screen.getCursorScreenPoint()), to);
+    if (to || !this.win.isVisible()) {
+      this.corner = to;
+      this._fit(screen.getDisplayNearestPoint(to || screen.getCursorScreenPoint()));
+    }
     this.shownAt = Date.now();
     this.win.show();
     this.win.focus();

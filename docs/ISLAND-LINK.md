@@ -76,7 +76,7 @@ prahaar-droplet://settings?x=100&y=200    opens them with their top left corner 
 
 - `x` and `y`: whole numbers, at most five digits, a minus allowed, both or none, in this order.
 - They are **DIP**, the unit of Electron's `getBounds()` and `getContentBounds()`, not physical pixels. They can be negative on a screen left of or above the main one.
-- droplet moves the window so that it is fully on the nearest screen's work area. With display scaling it can end up 1 px off.
+- The window opens on the nearest screen, and its top edge stays at `y`, also when the page changes its height. If the page is too tall for the room below, the window gets shorter and scrolls (since 1.0.1; before, it moved up). It moves only as far as needed to be on the screen sideways, and up only when fewer than 240 px would be left. With display scaling it can end up 1 px off.
 - Its width is 360, the same as island's (`SETTINGS_W`).
 - Anything else is ignored, extra parameters included. A link never changes a setting.
 - If droplet is not running the link starts it, and nothing else: "Start with Windows" stays as it was.
