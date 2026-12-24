@@ -7,9 +7,11 @@
   --label: #f5f5f7;
   --label-2: rgba(235, 235, 245, 0.74); /* island: 0.62, too faint on glass this clear */
   --track: rgba(255, 255, 255, 0.18);
-  --fill: rgba(255, 255, 255, 0.92);
+  --fill-from: #aeaeb0;
+  --fill-to: #e6e6e8;
+  --dim: rgba(235, 235, 245, 0.36);
   --on-bar: rgba(0, 0, 0, 0.82);
-  --ball: #f4f4f6;
+  --ball: #ececee;
   --bar-drag: rgba(255, 255, 255, 0.09);
   --hover: rgba(255, 255, 255, 0.1);
   --press: rgba(255, 255, 255, 0.16);
@@ -28,9 +30,11 @@ body.light {
   --label: #1c1c1e;
   --label-2: rgba(60, 60, 67, 0.8); /* island's --song-2: --label-2 is too faint on tinted glass */
   --track: rgba(0, 0, 0, 0.12);
-  --fill: rgba(0, 0, 0, 0.78);
+  --fill-from: #77777c; /* the same idea, for a dark fill on a light track */
+  --fill-to: #303033;
+  --dim: rgba(60, 60, 67, 0.36);
   --on-bar: #fff;
-  --ball: #2e2e30;
+  --ball: #29292b;
   --bar-drag: rgba(255, 255, 255, 0.6);
   --hover: rgba(0, 0, 0, 0.06);
   --press: rgba(0, 0, 0, 0.1);
@@ -151,24 +155,36 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; display: block;
 
 /* ---- bar ---- */
 
-/* One UI's bar. The fill is a pill as long as the bar, pushed out to the left,
-   so its round end slides past the edge near zero instead of being squashed.
-   The ball sits exactly on that end: at rest it is part of the fill, while
-   dragging the fill turns translucent and the ball stays solid. */
-.bar { --v: 0; --bh: 60px; height: var(--bh); border-radius: calc(var(--bh) / 2); background: var(--glass); box-shadow: var(--lift); overflow: hidden; touch-action: none; }
+/* One UI's bar (docs/reference). w is the distance from the bar's left edge to the
+   end of the fill, H the bar's height. From w = H down to 0.2 H the right corners
+   go from round to square, and the left side stays on the pill's own curve, which
+   the bar's overflow cuts. The fill, the ball and the dark symbol all use --w and
+   --end, so they are one shape, at rest and while dragging. */
+.bar { --v: 0; --bh: 60px; container-type: inline-size; height: var(--bh); border-radius: calc(var(--bh) / 2); background: var(--glass); box-shadow: var(--lift); overflow: hidden; touch-action: none; }
 .bar::before { z-index: 1; }
-.fill, .mover, .over, .over > span { position: absolute; inset: 0; border-radius: inherit; }
-.fill, .mover, .over { translate: calc((var(--v) - 1) * 100%); }
-.fill { background: var(--fill); transition: opacity 0.2s ease; }
-.ball { position: absolute; right: 0; top: 0; width: var(--bh); height: var(--bh); border-radius: 50%; background: var(--ball); opacity: 0; transition: opacity 0.12s ease 0.2s; } /* leaves once the fill is solid behind it */
-.bar.active .fill { opacity: 0.64; transition-duration: 0.12s; }
+.fill, .ball, .over {
+  --w: calc(var(--v) * 100cqw);
+  --end: clamp(0px, (var(--w) - 0.2 * var(--bh)) * 0.625, var(--bh) / 2);
+  position: absolute; top: 0; height: 100%;
+}
+.fill, .over { left: 0; width: var(--w); border-radius: 0 var(--end) var(--end) 0; }
+.fill { background: linear-gradient(100deg, var(--fill-from), var(--fill-to)); transition: opacity 0.2s ease; }
+/* The ball: a full circle once there is room for it. */
+.ball {
+  --back: clamp(0px, (var(--w) - var(--bh)) * 9999 + var(--bh) / 2, var(--bh) / 2);
+  left: max(0px, var(--w) - var(--bh)); width: min(var(--w), var(--bh));
+  border-radius: var(--back) var(--end) var(--end) var(--back);
+  background: var(--ball); opacity: 0; transition: opacity 0.15s ease 0.1s;
+}
+.bar.active .fill { opacity: 0.82; transition-duration: 0.12s; }
 .bar.active .ball { opacity: 1; transition: opacity 0.08s ease; }
 .bar.active { background: var(--bar-drag); }
-/* The symbol twice: light on the track, and dark where the fill covers it. */
+/* The symbol twice: dim on the track, and dark where the fill covers it. */
 .over { overflow: hidden; }
-.over > span { translate: calc((1 - var(--v)) * 100%); }
-.sym { position: absolute; left: 0; top: 0; width: var(--bh); height: var(--bh); display: grid; place-items: center; color: var(--label); }
+.sym { position: absolute; left: 0; top: 0; width: var(--bh); height: var(--bh); display: grid; place-items: center; color: var(--dim); transition: color 0.15s; }
+.bar.zero > .sym { color: var(--label); }
 .over .sym { color: var(--on-bar); }
+.bar.top .over .sym { color: #e0651f; } /* the sun, near maximum */
 .sym svg { width: 22px; height: 22px; }
 .bar.muted:not(.active) .fill { opacity: 0.45; }
 .bar.none { opacity: 0.45; }

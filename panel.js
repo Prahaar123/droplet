@@ -73,7 +73,7 @@
   // One UI's slider: a thick pill that fills from the left, its symbol inside
   // the fill. Tapping the symbol calls `onTap`; anywhere else, and from the
   // symbol once the finger moves, it sets the value. `onDrag` hears start and end.
-  function makeBar({ label, icon, value = 0, every = 30, onInput, onTap, onDrag }) {
+  function makeBar({ label, icon, value = 0, every = 30, hot = false, onInput, onTap, onDrag }) {
     const el = document.createElement('div');
     el.className = 'bar';
     el.tabIndex = 0;
@@ -81,7 +81,7 @@
     el.setAttribute('aria-label', label);
     el.setAttribute('aria-valuemin', 0);
     el.setAttribute('aria-valuemax', 100);
-    el.innerHTML = '<span class="sym"></span><div class="fill"></div><div class="mover"><div class="ball"></div></div><div class="over"><span><span class="sym"></span></span></div>';
+    el.innerHTML = '<span class="sym"></span><div class="fill"></div><div class="ball"></div><div class="over"><span class="sym"></span></div>';
     const syms = [...el.querySelectorAll('.sym')];
     syms.forEach((s) => setHtml(s, icon));
     let v = value;
@@ -91,20 +91,20 @@
     const draw = () => {
       el.style.setProperty('--v', v);
       el.setAttribute('aria-valuenow', Math.round(v * 100));
+      el.classList.toggle('zero', v <= 0);
+      el.classList.toggle('top', hot && v >= 0.95);
     };
     const emit = () => {
       if (timer) { pending = true; return; }
       onInput(v);
       timer = setTimeout(() => { timer = 0; if (pending) { pending = false; emit(); } }, every);
     };
-    const move = (nv) => { v = Math.min(1, Math.max(0, nv)); draw(); emit(); };
-    // The ball is centred under the cursor, except near the left end, where it
-    // runs ahead so that the very edge of the bar is 0.
-    const toEdge = (x, h) => (x < h ? x * 1.5 : x + h / 2);
-    const toCursor = (edge, h) => (edge < h * 1.5 ? edge / 1.5 : edge - h / 2);
+    // Below half a percent Windows gets 0, so nothing of the fill stays either.
+    const move = (nv) => { v = nv < 0.005 ? 0 : Math.min(1, nv); draw(); emit(); };
+    // The end of the fill is under the cursor, one to one, from 0 to 1.
     const follow = (e) => {
       const r = el.getBoundingClientRect();
-      move(toEdge(e.clientX - r.left + drag.grab, r.height) / r.width);
+      move((e.clientX - r.left + drag.grab) / r.width);
     };
     const begin = () => { drag.tap = false; el.classList.add('active'); if (onDrag) onDrag(true); };
     el.addEventListener('pointerdown', (e) => {
@@ -113,7 +113,7 @@
       cc.hold(true); // keep the mouse and stay open while the drag wanders outside
       const r = el.getBoundingClientRect();
       const onSym = !!onTap && e.clientX - r.left < r.height;
-      drag = { x: e.clientX, grab: onSym ? toCursor(r.width * v, r.height) - (e.clientX - r.left) : 0, tap: onSym };
+      drag = { x: e.clientX, grab: onSym ? r.width * v - (e.clientX - r.left) : 0, tap: onSym };
       if (!onSym) { begin(); follow(e); }
     });
     el.addEventListener('pointermove', (e) => {
@@ -465,7 +465,7 @@
       displaySliders = [];
       const make = (it, onTap) => {
         const s = makeBar({
-          label: it.name, icon: ICON.sun, value: it.value / 100, every: 16, onTap, onDrag: seeThrough,
+          label: it.name, icon: ICON.sun, hot: true, value: it.value / 100, every: 16, onTap, onDrag: seeThrough,
           onInput: (v) => {
             touch('display');
             const now = screens().find((x) => x.key === it.key);
@@ -510,12 +510,13 @@
 
   function renderAudio() {
     const a = S.audio;
-    master.set(a.vol, a.mute, spk(a.mute));
+    const out = a.devices.find((d) => d.id === a.device);
+    master.set(a.vol, a.mute, !a.mute && out && out.bt ? ICON.bt : spk(a.mute));
     setHtml($('#mute'), spk(a.mute));
     $('#mute').classList.toggle('on', a.mute);
     $('#mute').setAttribute('aria-pressed', a.mute);
     setHtml($('#out-list'), a.devices.map((d) => row({
-      attrs: `data-device="${esc(d.id)}"`, icon: ICON.speaker, name: d.name, on: d.id === a.device,
+      attrs: `data-device="${esc(d.id)}"`, icon: d.bt ? ICON.bt : ICON.speaker, name: d.name, on: d.id === a.device,
     })).join('') || '<div class="empty">No output devices</div>');
 
     $('#apps-cap').hidden = !a.apps.length;
@@ -648,6 +649,7 @@
         const k = b.dataset.toggle;
         if (S.tog[k] === null) return k === 'dark' ? undefined : cc.settingsLink(k === 'night' ? 'nightlight' : 'hotspot');
         touch(k); S.tog[k] = !S.tog[k]; renderOrbs();
+        setTimeout(() => cc.cmd('refresh'), 2500); // the real state, in case Windows said no
         return cc.cmd(`${k} ${S.tog[k] ? 1 : 0}`);
       }
       case 'power': {
@@ -852,7 +854,7 @@
     let isOpen = false;
     const m = {
       vol: 0.62, mute: false, device: 'spk',
-      devices: [{ id: 'spk', name: 'Speakers (Realtek Audio)' }, { id: 'buds', name: 'Galaxy Buds3 Pro' }, { id: 'hdmi', name: 'LG HDR 4K (HDMI)' }],
+      devices: [{ id: 'spk', name: 'Speakers (Realtek Audio)' }, { id: 'buds', name: 'Galaxy Buds3 Pro', bt: true }, { id: 'hdmi', name: 'LG HDR 4K (HDMI)' }],
       apps: [{ pid: 1, name: 'Spotify', vol: 0.8, mute: false }, { pid: 2, name: 'Google Chrome', vol: 0.55, mute: false }, { pid: 3, name: 'Discord', vol: 0.4, mute: true }],
       wifi: true, bt: true, power: 'balanced', builtin: 72, night: false, hotspot: false,
     };
