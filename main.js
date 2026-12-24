@@ -12,10 +12,12 @@ const path = require('path');
 const { Helper } = require('./helper');
 const edition = require('./edition');
 const link = require('./link');
+const island = require('./island');
 const { Store, goodKeys } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
 
 const STORE = edition.isStore();
+const WINDIR = process.env.WINDIR || 'C:\\Windows';
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -341,11 +343,33 @@ function startWithWindows(on) {
   return helper.send(`startup ${on ? 1 : 0}`);
 }
 
+const findIsland = () => island.find({ hasLink: (url) => !!app.getApplicationNameForProtocol(url) });
+
+// Island's settings where ours are, then ours go: it should feel like one window.
+function openIsland() {
+  const found = findIsland();
+  if (!found) return settingsWin.update();
+  const at = settingsWin.position;
+  if (found.how === 'link') shell.openExternal(island.settingsLink(at.x, at.y));
+  else if (found.how === 'store') execFile(path.join(WINDIR, 'explorer.exe'), [found.target], () => {}); // explorer always says it failed
+  else execFile(found.target, [], () => {});
+  return setTimeout(() => settingsWin.hide(), 150);
+}
+
+// Control Center off: nothing may stay behind. Quitting ends the helper, and
+// with it the keyboard hook; the startup entry goes first.
+let startupTold = null;
+async function turnOff() {
+  if (STORE && helper.send('startup 0')) await new Promise((done) => { startupTold = done; setTimeout(done, 2000); });
+  else if (!STORE) startWithWindows(false);
+  app.quit();
+}
+
 function settingsPayload() {
   return {
     values: settings, store: STORE, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
     windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), hotkeyTaken,
-    startWithWindows: startsWithWindows(), version: require('./package.json').version,
+    startWithWindows: startsWithWindows(), island: !!findIsland(), version: require('./package.json').version,
   };
 }
 
@@ -383,6 +407,9 @@ settingsWin = new SettingsWindow({
         settings = store.reset();
         return apply(old);
       }
+      case 'island': return openIsland();
+      case 'install': return shell.openExternal(island.STORE_PAGE);
+      case 'off': return turnOff();
       case 'record':
         if (recording !== !!value) { recording = !!value; setHotkey(); }
         return undefined;
@@ -442,7 +469,7 @@ function startHelper() {
       case 'down': return clicked();
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
-      case 'startup': startupTask = msg.state; settingsWin.update(); return;
+      case 'startup': startupTask = msg.state; settingsWin.update(); if (startupTold) startupTold(); return;
       // Wi-Fi or a Bluetooth device came or went: { kind, name, connected }.
       // For island's peeks; droplet itself shows nothing (CLAUDE.md).
       case 'event': return;
@@ -493,7 +520,7 @@ ipcMain.on('settings-link', (_e, key) => {
 const RUN = {
   snip: () => shell.openExternal('ms-screenclip:'),
   calc: () => shell.openExternal('ms-calculator:'),
-  lock: () => execFile(path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'rundll32.exe'), ['user32.dll,LockWorkStation']),
+  lock: () => execFile(path.join(WINDIR, 'System32', 'rundll32.exe'), ['user32.dll,LockWorkStation']),
 };
 ipcMain.on('run', (_e, key) => {
   if (!Object.hasOwn(RUN, key)) return;

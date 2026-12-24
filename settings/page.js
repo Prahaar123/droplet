@@ -19,7 +19,7 @@
     const a = accent(v.accent, p.dark, p.windowsAccent);
     document.documentElement.style.setProperty('--accent-ui', a.color);
     document.documentElement.style.setProperty('--on-accent', a.on);
-    for (const seg of document.querySelectorAll('.seg')) {
+    for (const seg of document.querySelectorAll('.seg[data-seg]')) {
       for (const b of seg.children) {
         const on = b.dataset.value === v[seg.dataset.seg];
         b.classList.toggle('on', on);
@@ -36,6 +36,7 @@
       b.style.color = accent(b.dataset.value, p.dark, p.windowsAccent).on;
       b.setAttribute('aria-pressed', String(b.dataset.value === v.accent));
     }
+    if (p.island) tab('cc'); // installed in the meantime
     renderSlots();
     $('position').value = v.position;
     renderKeys();
@@ -46,6 +47,30 @@
     reportSize();
   }
 
+  // ---- tabs
+
+  function tab(name) {
+    for (const t of ['cc', 'island']) {
+      $('page-' + t).hidden = t !== name;
+      $('tab-' + t).classList.toggle('on', t === name);
+      $('tab-' + t).setAttribute('aria-selected', String(t === name));
+    }
+  }
+  tab('cc');
+  $('tab-cc').addEventListener('click', () => { tab('cc'); reportSize(); });
+  $('tab-island').addEventListener('click', () => {
+    if (p.island) api.action('island'); // its own settings, in this window's place
+    else { tab('island'); reportSize(); }
+  });
+  $('install').addEventListener('click', () => api.action('install'));
+
+  // ---- on and off
+
+  const askOff = (on) => { if ($('offAsk').hidden === on) { $('offAsk').hidden = !on; setSwitch('power', !on); reportSize(); } };
+  $('power').addEventListener('click', () => askOff($('offAsk').hidden));
+  $('offNo').addEventListener('click', () => askOff(false));
+  $('offYes').addEventListener('click', () => api.action('off'));
+
   // ---- look
 
   function paintSlider() {
@@ -53,7 +78,7 @@
     $('transValue').textContent = $('transparency').value + '%';
   }
   $('transparency').addEventListener('input', () => { paintSlider(); api.set({ transparency: Number($('transparency').value) }); });
-  for (const seg of document.querySelectorAll('.seg')) {
+  for (const seg of document.querySelectorAll('.seg[data-seg]')) {
     seg.addEventListener('click', (e) => { if (e.target.dataset.value) api.set({ [seg.dataset.seg]: e.target.dataset.value }); });
   }
   for (const [key, { name }] of Object.entries(ACCENTS)) {
@@ -213,7 +238,7 @@
     if (r && r.why === 'weak') { $('keysNote').textContent = 'Use two of Ctrl, Alt and Shift with a key.'; reportSize(); }
   });
   api.onShown(() => document.body.classList.add('shown'));
-  api.onHiding(() => { record(false); pick(null); calm(); taken = ''; document.body.classList.remove('shown'); });
+  api.onHiding(() => { record(false); pick(null); calm(); askOff(false); tab('cc'); taken = ''; document.body.classList.remove('shown'); });
   api.get().then((v) => { if (v) render(v); });
   document.fonts.ready.then(() => { if (p) reportSize(); });
 })();

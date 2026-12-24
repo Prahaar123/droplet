@@ -190,6 +190,16 @@
   .slots .rule { grid-column: 1 / -1; border-top: 1px solid var(--divider); margin: 2px 14px; }
 
   .keys { min-width: 96px; }
+
+  /* The two apps, as one window: island has the same tabs. */
+  .tabs { display: flex; margin-top: 10px; }
+  .tabs button { flex: 1; text-align: center; }
+  .tabs ~ div > .card:first-of-type { margin-top: 6px; }
+  .btn.main { background: var(--accent-ui); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  .btn.main:hover { opacity: 0.9; }
+  .pair { display: flex; gap: 8px; margin-top: 8px; }
+  .about { padding: 16px 14px; }
+  .about .btn { display: block; margin-top: 14px; }
   .keys.rec { border-color: var(--accent-ui); box-shadow: 0 0 0 1px var(--accent-ui); }
 </style>
 </head>
@@ -202,6 +212,31 @@
       <span class="ver" id="version"></span>
       <button class="close" id="close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9m0-9l-9 9"/></svg></button>
     </header>
+
+    <div class="seg tabs" id="tabs" role="tablist"><button role="tab" id="tab-cc" aria-controls="page-cc">Control Center</button><button role="tab" id="tab-island" aria-controls="page-island">Island</button></div>
+
+    <!-- Only while island is not installed; otherwise the tab opens island's settings. -->
+    <div id="page-island" role="tabpanel" aria-labelledby="tab-island" hidden>
+      <div class="card about">
+        <div>island by yatin</div>
+        <div class="desc">A Dynamic Island for Windows: music, files and Claude Code at the top of your screen. It is a separate app and works together with droplet.</div>
+        <button class="btn main" id="install">Install from the Microsoft Store</button>
+      </div>
+    </div>
+
+    <div id="page-cc" role="tabpanel" aria-labelledby="tab-cc">
+    <!-- On and off -->
+    <div class="card">
+      <div class="row">
+        <div class="text"><div>Control Center</div>
+          <div id="offAsk" hidden>
+            <div class="desc">Turning it off quits droplet, and it no longer starts with Windows. To turn it on again, open droplet from the Start menu.</div>
+            <div class="pair"><button class="btn main" id="offYes">Turn off</button><button class="btn" id="offNo">Cancel</button></div>
+          </div>
+        </div>
+        <button class="switch on" id="power" role="switch" aria-checked="true" aria-label="Control Center"></button>
+      </div>
+    </div>
 
     <!-- Look -->
     <div class="card">
@@ -250,6 +285,7 @@
     <div class="card">
       <div class="row"><span class="text">Start with Windows</span><button class="switch" id="startup" role="switch" aria-label="Start with Windows"></button></div>
       <div class="row"><span class="text">All settings</span><button class="btn" id="reset">Reset to defaults</button></div>
+    </div>
     </div>
   </div>
 </div>

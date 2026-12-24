@@ -69,6 +69,8 @@ static class Program {
         else queue.Add(line);
       }
       queue.CompleteAdding();
+      Thread.Sleep(5000); // droplet is gone; so are we, even if something hangs
+      Environment.Exit(0);
     });
     reader.IsBackground = true;
     reader.Start();

@@ -42,6 +42,8 @@ class SettingsWindow {
 
   get visible() { return !!this.win && !this.win.isDestroyed() && this.win.isVisible() && !this.hideTimer; }
 
+  get position() { const { x, y } = this.win.getContentBounds(); return { x, y }; }
+
   get focused() { return this.visible && this.win.isFocused(); }
 
   _create() {
