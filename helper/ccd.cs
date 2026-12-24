@@ -71,6 +71,7 @@ static class Program {
     reader.IsBackground = true;
     reader.Start();
     Dimmer.Start();
+    SafeRun(Night.Start);
     SafeRun(Wlan.Start);
     SafeRun(delegate () { Events.Wifi(Wlan.Current()); });
     Background(Bt.Start);
@@ -233,7 +234,7 @@ static class Program {
 
   static string Bool(bool? b) { return b.HasValue ? (b.Value ? "true" : "false") : "null"; }
 
-  static void SendToggles() {
+  public static void SendToggles() {
     Write("{\"type\":\"toggles\",\"night\":" + Bool(Night.Get()) + ",\"dark\":" + Bool(Theme.IsDark()) + "}");
   }
 
@@ -420,7 +421,7 @@ static class Audio {
       string id;
       d.GetId(out id);
       if (i > 0) sb.Append(',');
-      sb.Append("{\"id\":").Append(Program.Str(id)).Append(",\"name\":").Append(Program.Str(FriendlyName(d))).Append('}');
+      sb.Append("{\"id\":").Append(Program.Str(id)).Append(",\"name\":").Append(Program.Str(FriendlyName(d))).Append(",\"bt\":").Append(IsBluetooth(id, d) ? "true" : "false").Append('}');
       Marshal.ReleaseComObject(d);
     }
     sb.Append(']');
@@ -443,6 +444,14 @@ static class Audio {
     });
     sb.Append(",\"apps\":[").Append(string.Join(",", apps)).Append("]}");
     return sb.ToString();
+  }
+
+  // Asked once per device: the audio state is read several times a second.
+  static readonly Dictionary<string, bool> bluetooth = new Dictionary<string, bool>();
+  static bool IsBluetooth(string id, IMMDevice d) {
+    bool bt;
+    if (!bluetooth.TryGetValue(id, out bt)) bluetooth[id] = bt = BtAudio.Can(BtAudio.ContainerOf(d));
+    return bt;
   }
 
   static string AppName(uint pid) {
@@ -1386,7 +1395,7 @@ static class BtAudio {
     }
   }
 
-  static Guid ContainerOf(IMMDevice d) {
+  public static Guid ContainerOf(IMMDevice d) {
     IPropertyStore store;
     d.OpenPropertyStore(0, out store);
     var key = new PROPERTYKEY { fmtid = new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), pid = 2 };
@@ -1549,25 +1558,70 @@ static class Night {
     return d[18] == 0x13 || (d[18] == 0x15 && d[23] == 0x10 && d[24] == 0);
   }
 
+  static readonly object gate = new object();
+  static readonly AutoResetEvent wake = new AutoResetEvent(false);
+  static bool? want; // asked for and not written yet
+
   public static bool? Get() {
+    lock (gate) if (want.HasValue) return want;
     var d = Read();
     if (!Known(d)) return null;
     return d[18] == 0x15;
   }
 
   public static void Set(bool on) {
+    lock (gate) want = on;
+    wake.Set();
+  }
+
+  // Windows' clock for this is whole seconds, and it ignores a record that is not
+  // newer than the last one. So: at most one write a second, always the last state
+  // asked for. The first click acts at once, only quick ones after it wait.
+  public static void Start() {
+    var t = new Thread(delegate () {
+      while (true) {
+        wake.WaitOne();
+        bool busy = true;
+        while (busy) {
+          Program.SafeRun(Write);
+          Thread.Sleep(1050);
+          lock (gate) busy = want.HasValue;
+        }
+      }
+    });
+    t.IsBackground = true;
+    t.Start();
+    var w = new Thread(Watch);
+    w.IsBackground = true;
+    w.Start();
+  }
+
+  // Tells the page whenever the record changes: Settings, Quick Settings, a schedule.
+  static void Watch() {
+    IntPtr key;
+    if (RegOpenKeyEx((UIntPtr)0x80000001u, KeyPath, 0, 0x20019 /* KEY_READ */, out key) != 0) return;
+    while (RegNotifyChangeKeyValue(key, false, 4 /* a value changed */, IntPtr.Zero, false) == 0) Program.SendToggles();
+  }
+
+  static void Write() {
+    bool on;
+    lock (gate) { if (!want.HasValue) return; on = want.Value; want = null; }
     var d = Read();
     if (!Known(d) || (d[18] == 0x15) == on) return;
     var b = new List<byte>(d);
     if (on) b.InsertRange(23, new byte[] { 0x10, 0 });
     else b.RemoveRange(23, 2);
     b[18] = (byte)(on ? 0x15 : 0x13);
-    // Bytes 10-14: when it changed, Unix seconds, 7 bits per byte. Windows
-    // ignores a record that is not newer than its own.
-    long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+    // Bytes 10-14: when it changed, Unix seconds, 7 bits per byte.
+    long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds, last = 0;
+    for (int i = 14; i >= 10; i--) last = (last << 7) | (long)(d[i] & 0x7f);
+    t = Math.Max(t, last + 1);
     for (int i = 10; i < 15; i++) { b[i] = (byte)((t & 0x7f) | (i < 14 ? 0x80L : 0L)); t >>= 7; }
     using (var k = Registry.CurrentUser.OpenSubKey(KeyPath, true)) k.SetValue("Data", b.ToArray(), RegistryValueKind.Binary);
   }
+
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(UIntPtr root, string path, int options, int access, out IntPtr key);
+  [DllImport("advapi32.dll")] static extern int RegNotifyChangeKeyValue(IntPtr key, bool subtree, int filter, IntPtr ev, bool async);
 }
 
 static class Theme {
