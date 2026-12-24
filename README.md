@@ -18,6 +18,7 @@ Built for a future pull request to [island](https://github.com/yatinannam/island
 | External monitor brightness | DDC/CI (`dxva2.dll`) | Not yet tried with a monitor |
 | Master volume, mute, per-app volume and mute | Core Audio COM | Reads correctly; setting only tried with unchanged values |
 | Switch output device | `IPolicyConfig` (what EarTrumpet uses) | Reads correctly; setting only tried with unchanged values |
+| Keep awake, Lock PC, Calculator, Screen snip | `powerSaveBlocker`, `LockWorkStation`, `ms-` links | Work; locking itself not tried |
 | Night light | Windows' own registry record (no API exists) | Works on Windows 11 |
 | Hotspot | `NetworkOperatorTetheringManager` | Works on Windows 11 |
 | Droplet animation, panel UI | `droplet.js`, `glass.js`, `panel.*` | Works on Windows 11 |
@@ -32,7 +33,7 @@ npm install
 npm start
 ```
 
-Then press **Ctrl+Alt+C**, click the tray icon, or rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. The tray menu has the settings: position, ways to open, Solid or Glass background.
+Then press **Ctrl+Alt+C**, click the tray icon, or rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. Right-click the panel or the tray icon for the settings: look, accent colour, the four round buttons, position, hotkey and other ways to open.
 
 On first run the helper (`helper/ccd.cs`) is compiled into `helper/bin/ccd.exe`. If compiling fails, the error appears in the terminal. Paste it to Claude.
 
@@ -42,18 +43,19 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 
 | File | What it does |
 |---|---|
-| `main.js` | Window, tray, Ctrl+Alt+C, the top-edge hot zone, closing on click-away |
+| `main.js` | Window, tray, hotkey, the top-edge hot zone, closing on click-away |
 | `droplet.js` | The liquid's motion, reusable: `origin: 'top'` or `'bottom'` |
 | `glass.js` | Paints the liquid as blurred glass (island's pipeline) |
 | `panel.html`, `panel.css`, `panel.js` | The Control Center UI, plus a mock backend for browser preview |
+| `settings/` | The settings window, the settings file and its checks, buttons and accent colours |
 | `helper/ccd.cs` | Windows helper: audio, brightness, radios, Bluetooth, power mode, media keys |
 | `helper/index.js` | Compiles and runs the helper; only lets known command shapes through |
 
 ## Known limits
 
 - Listing Wi-Fi networks needs location access for apps on Windows 11 24H2 and later. The panel shows a button for that setting.
-- Connecting to a new Wi-Fi network or a Bluetooth device opens Windows Settings, because Windows has no simple public API for either.
-- The hot zone avoids the window buttons, but it shares the top edge with browser tabs. It can be turned off from the tray menu.
+- Company (802.1X) Wi-Fi networks open Windows Settings. Windows lets apps connect only audio devices over Bluetooth.
+- The hot zone avoids the window buttons, but it shares the top edge with browser tabs. It can be turned off in the settings.
 - The panel does not appear in screenshots or screen shares, because the glass background captures the screen behind it.
 
 ## Credits

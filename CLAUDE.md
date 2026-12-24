@@ -6,9 +6,9 @@ The owner works in Windows PowerShell, not WSL.
 
 ## Status
 
-- Four rounds of feedback are built; the fourth is waiting for the owner's review. Where rounds differ, the later one wins.
-- Checked on real hardware (Windows 11, Intel Wi-Fi and Bluetooth audio): brightness, dark mode, night light, hotspot, both radio switches, leaving and rejoining a saved Wi-Fi network, a wrong password, disconnecting and reconnecting headphones, Screen snip, Win+A, the events.
-- **Not tested:** joining a new network with the right password, open, WPA3 and 802.1X networks, Forget; pairing, PIN prompts and removing a Bluetooth device; a taskbar that is really visible, or on the left, right or top (tested with a pretended taskbar state); more than one screen; external monitors (DDC/CI). Volume, mute, output device and power mode were only tried with their current values.
+- Five rounds of feedback are built; the fifth is waiting for the owner's review. Where rounds differ, the later one wins.
+- Checked on real hardware (Windows 11, Intel Wi-Fi and Bluetooth audio): brightness, dark mode, night light, hotspot, both radio switches, leaving and rejoining a saved Wi-Fi network, a wrong password, disconnecting and reconnecting headphones, Screen snip, Win+A, the events, the settings window, a hotkey that is taken.
+- **Not tested:** joining a new network with the right password, open, WPA3 and 802.1X networks, Forget; pairing, PIN prompts and removing a Bluetooth device; a taskbar that is really visible, or on the left, right or top (tested with a pretended taskbar state); more than one screen; external monitors (DDC/CI); really locking the PC (only that the right command is run); that Keep awake keeps the screen on (something else on the test PC already did); starting with Windows after a real sign-in (only the registry entry). Volume, mute, output device and power mode were only tried with their current values.
 - `panel.html/css/js`: built to the redesign, then restyled by the second round. `docs/panel-redesign-draft.html` is the old draft.
 
 ## Redesign the owner asked for
@@ -39,7 +39,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
 ## Third round (2026-12-24): decisions
 
 - **Style:** a mix of One UI and macOS, minimal. The main card stays **340 x 332**; `#page-main` has a fixed height.
-- **Background:** setting `look`, `solid` (default) or `glass`, in the tray menu under Background. Solid is island's: `#000` dark, `#f2f2f4` light, 1 px hairline, flat tiles. No screen capture in solid. Content protection stays on in both.
+- **Background:** setting `look`, `solid` (default) or `glass`. Solid is island's: `#000` dark, `#f2f2f4` light, 1 px hairline, flat tiles. No screen capture in solid. Content protection stays on in both.
 - **Closing:** when the cursor leaves the panel plus 10 px for 120 ms (island's `LEAVE_PAD` and `closeDelay`), never during a drag. Exceptions, so it does not close under the user: the way from the hot zone to the panel counts as inside; opened with the hotkey or tray, the cursor has to come to the panel first; a shorter page that leaves the cursor outside waits until it is back in. A click elsewhere still closes.
 - **Speed is island's:** the panel's size follows spring 240/21 on open and 560/48 on close from the moment it is asked, and the drop joins that curve when it lands (`droplet.js` `_join`). Content fades like island's `.content`. Same stopwatch on both pages: open 95% at 190-198 ms (island 191-204), gone after a close at 322-335 ms (island 354-376).
 - **Bars** (`makeBar`): One UI, 60 px, the fill comes from the left with the symbol inside it, no labels, no knob. Tap the symbol: opens the Display or Sound page (on the Sound page it mutes that app). Dragging from the symbol moves the value by the distance, no jump. Master mute is the round button at the top of the Sound page.
@@ -51,10 +51,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
 
 ## Fourth round (2026-12-24): decisions
 
-`docs/reference` (One UI screenshots) was not in the folder, so the bars follow the owner's description.
-
 - **Layout:** Dark mode sits beside the brightness bar; the round buttons are Power mode, Night light, Hotspot, Screen snip. Pills and bars are 60 px high, all six small circles 48 px (6 px of pill around them). All round buttons live in `.orbit`: shrink, name below. The gaps between the rows are 22 px because the names need 15.
-- **Bars:** `.fill` is a pill as long as the bar, pushed left, so its round end slides out past the edge near zero and is never squashed. `.ball` sits on that end and only shows while dragging, over a translucent fill. The symbol exists twice, light on the track and dark where the fill covers it. The ball is centred under the cursor, except in the first 60 px, where it runs ahead so that the bar's very edge is 0.
 - **Dragging brightness:** the card is at 0% now, not 5%.
 - **Long pages** grow to the screen's height; `.scroll` fades whichever edge cuts something off, and its 4 px scrollbar shows only while scrolling. The Wi-Fi list stops at 444 px.
 - **Screen snip** waits for the panel's last frame (`afterClose` in `main.js`).
@@ -62,6 +59,22 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Bluetooth** (`Bt`, `BtAudio`): connect and disconnect ask the audio driver (`KSPROPERTY_ONESHOT_RECONNECT` / `DISCONNECT`). Endpoints are matched by container ID, because with Intel's audio offload they hang on Intel's driver and carry no Bluetooth address. Its disconnect stops the sound but can leave the link up, so `IOCTL_BTH_DISCONNECT_DEVICE` follows. Other device types say in their row that they connect only from the device. Searching starts only on a click: it can make Bluetooth audio stutter. `DeviceInformation` from a list says "not paired" even when it is; `CreateFromIdAsync` tells the truth.
 - **Remove and Forget** need a second press.
 - **Staying open:** the page tells main (`pin`) while a password field has the focus or a pairing question is open. Afterwards, with the cursor elsewhere, the panel waits for it to come back once.
+
+## Fifth round (2026-12-24): decisions
+
+`docs/reference` has the One UI screenshots. It is in `.gitignore` because it shows real network and device names: never commit it or copy those names.
+
+- **Bars near zero:** w is the distance from the bar's left edge to the end of the fill, H the bar's height. The left side always stays on the pill's curve (the bar's `overflow` cuts it); the right corners go from H/2 at w = H to 0 at 0.2 H (`--end`). Fill, ball and dark symbol share `--w` and `--end`, so they are one shape at rest and while dragging. The end of the fill is under the cursor, one to one, down to 0; under half a percent counts as 0.
+- **Bar look:** gradient from grey to near white (dark), grey to near black (light). Symbol: dark on the fill, dim on the track, full at 0, the sun orange from 95%. The volume bar shows the Bluetooth symbol when the output is a Bluetooth device (`bt` in the helper's `audio` message).
+- **Night light:** Windows ignores a record whose whole-second timestamp is not newer than its own, while the registry already says otherwise. `Night` writes at most once in 1.05 s, always the last wanted state, with max(now, last + 1). It also watches the key, so a change made elsewhere reaches the button. To test, compare with the "Turn on/off now" button in Windows Settings, not with the registry.
+- **Accent** (`settings/options.js`): `--accent` and `--on-accent`, used for everything that is on, switches, selected rows, main buttons and focus rings. Mono is the default. `accent()` shifts any colour until it has 4.5:1 on the tiles, and picks black or white to go on it. This replaces the older rules for "on" colours.
+- **Settings window** (`settings/`): `store.js` (defaults, checks, file), `window.js`, `settings.html` + `page.js` (island's look), `options.js` (buttons and accents, also used by the panel). It knows nothing of the panel; `main.js` gives it a `host`. For the port, move the folder and write island's `host`.
+  - While it is open the panel stays open beside it, to show the changes. A click elsewhere or Esc closes both.
+  - It is shown only after the page has drawn and reported its height; before that, the "shown" message is lost and the window stays blank.
+  - Hotkeys need two of Ctrl, Alt and Shift, or one with an F key, so Ctrl+C can't be taken from every app. A taken one is refused and the old one stays.
+  - Theme sets `nativeTheme.themeSource`; the Dark mode button still switches Windows itself.
+- **Round buttons:** always four, from seven. The ones with `run` start something in `main.js` (`RUN`) after the panel is gone. Keep awake lasts until droplet quits.
+- **Start with Windows** has to register `electron.exe <project dir>` while unpackaged (`loginItem`), or it starts a bare Electron.
 
 ## Connection events, and island's peeks (after the port)
 
@@ -79,7 +92,7 @@ Open panel.html in a browser to preview on mock data.
 
 ## Position and how it opens (built 2026-12-24)
 
-All settings are in the tray menu for now, later in island's settings: Position, Open with, Background.
+All of this is in the settings window (tray menu, or a right-click on the panel), later in island's settings.
 
 | Taskbar | "Follow the taskbar" (default) | Main way to open |
 |---|---|---|
