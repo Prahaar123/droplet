@@ -1,35 +1,50 @@
 # droplet by prahaar
 
-A macOS-style Control Center for Windows. It falls from the top of the screen as a water drop, splashes, and spreads into the panel. On close it pulls back into a drop and rises into the screen edge.
+A Control Center for Windows, inspired by macOS and One UI. It falls from the top of the screen as a water drop and spreads into a panel. When you close it, it pulls back into a drop and rises into the screen edge.
 
-It works alone, and links up with [island](https://github.com/yatinannam/island) when both are installed. Built with Electron and a small C# helper.
+| Dark | Light | Wi-Fi | Sound |
+|---|---|---|---|
+| <img src="docs/screenshots/main-dark.png" width="200" alt="The panel in dark mode"> | <img src="docs/screenshots/main-light.png" width="200" alt="The panel in light mode"> | <img src="docs/screenshots/wifi.png" width="200" alt="The Wi-Fi page"> | <img src="docs/screenshots/sound.png" width="200" alt="The Sound page"> |
 
-## What's in the panel
+*Pictures with sample data.*
 
-| Part | How it works | Status |
-|---|---|---|
-| Wi-Fi on/off, networks in range, join, leave, forget | WinRT `Radio` + Native Wifi API | Works for saved networks; joining a new one not yet tried with a right password |
-| Bluetooth on/off, connect and disconnect audio devices | WinRT `Radio`, audio driver properties | Works on Windows 11 |
-| Bluetooth: find, pair, remove | WinRT `DeviceInformation` | Finding works; pairing and removing not yet tried |
-| Opening from the taskbar, the top edge, a hotkey or Win+A | `SHAppBarMessage`, keyboard hook | Works; taskbars that stay visible only simulated |
-| Dark mode | Theme registry values + `WM_SETTINGCHANGE` | Works on Windows 11 |
-| Power mode (efficiency / balanced / performance) | `PowerSetActiveOverlayScheme` | Reads correctly; setting only tried with unchanged values |
-| Built-in screen brightness | WMI `WmiMonitorBrightnessMethods` | Works on Windows 11 |
-| External monitor brightness | DDC/CI (`dxva2.dll`) | Not yet tried with a monitor |
-| Master volume, mute, per-app volume and mute | Core Audio COM | Reads correctly; setting only tried with unchanged values |
-| Switch output device | `IPolicyConfig` (what EarTrumpet uses) | Reads correctly; setting only tried with unchanged values |
-| Keep awake, Lock PC, Calculator, Screen snip | `powerSaveBlocker`, `LockWorkStation`, `ms-` links | Work; locking itself not tried |
-| Night light | Windows' own registry record (no API exists) | Works on Windows 11 |
-| Hotspot | `NetworkOperatorTetheringManager` | Works on Windows 11 |
-| Droplet animation, panel UI | `droplet.js`, `glass.js`, `panel.*` | Works on Windows 11 |
+## What it does
+
+- **Wi-Fi:** switch it on and off, see the networks in range, join, leave and forget them.
+- **Bluetooth:** switch it on and off, find and pair devices, connect and disconnect headphones and speakers.
+- **Brightness and sound:** one bar each. Behind them: every screen, every app's volume, and the output device.
+- **Four round buttons** of your choice: Power mode, Night light, Hotspot, Screen snip, Keep awake, Lock PC, Calculator.
+- **Dark mode** for Windows, beside the brightness bar.
+- **Your look:** solid or glass, dark or light, six accent colours.
+
+It works alone, and connects with [island](https://github.com/yatinannam/island), a Dynamic Island for Windows, when both are installed.
 
 ## Install
 
-Download `droplet-setup-<version>.exe` from the [Releases page](https://github.com/Prahaar123/droplet/releases) and run it. It installs for your account only and needs no administrator. It isn't signed, so Windows may show "Windows protected your PC": *More info*, *Run anyway*.
+1. Download `droplet-setup-1.0.0.exe` from the [Releases page](https://github.com/Prahaar123/droplet/releases/latest).
+2. Run it. It installs for your account only and needs no administrator.
 
-Then press **Ctrl+Alt+C**, click the tray icon, or, if your taskbar hides itself, rest the cursor on the top edge of the screen just left of the window buttons. Moving the cursor away, clicking anywhere else or Esc closes it. Right-click the panel or the tray icon for the settings: look, accent colour, the four round buttons, position, hotkey, other ways to open, and an off switch.
+**The installer isn't signed**, so Windows may show "Windows protected your PC". Choose *More info*, then *Run anyway*. To be sure you have the right file, compare its SHA-256 with the one in the release notes:
 
-droplet collects nothing: [PRIVACY.md](PRIVACY.md). What it accesses: [SECURITY.md](SECURITY.md).
+```powershell
+Get-FileHash .\droplet-setup-1.0.0.exe
+```
+
+To open droplet, press **Ctrl+Alt+C** or click its tray icon. If your taskbar hides itself, you can also rest the cursor on the top edge of the screen, just left of the window buttons. Move the cursor away, click elsewhere or press Esc to close it. Right-click the panel or the tray icon for the settings.
+
+## Privacy
+
+droplet collects nothing. Once a day at most it asks GitHub for the latest version number, and only tells you about it; you can turn that off. More in [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+
+## Known limits
+
+- Made and tested on one Windows 11 PC. Windows 10 is untested.
+- Not tested yet: open, WPA3 and company Wi-Fi networks, Bluetooth PIN prompts, external monitors, more than one screen, and a taskbar on the left, right or top. [Tell me](https://github.com/Prahaar123/droplet/issues) how it goes.
+- Company (802.1X) Wi-Fi networks open Windows Settings instead.
+- Only Bluetooth audio devices can be connected from here. Windows lets others, such as mice, connect only from the device.
+- On Windows 11 24H2 and later, listing Wi-Fi networks needs location access for apps. The panel has a button for that setting.
+- The panel is missing from screenshots and screen shares, on purpose: the glass background would otherwise capture itself.
+- The top edge is shared with browser tabs. You can turn that way of opening off.
 
 ## Build it
 
@@ -63,13 +78,10 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `docs/ISLAND-LINK.md` | How droplet and island connect |
 | `build/`, `store/`, `scripts/` | Installer, Store package, icons |
 
-## Known limits
-
-- Listing Wi-Fi networks needs location access for apps on Windows 11 24H2 and later. The panel shows a button for that setting.
-- Company (802.1X) Wi-Fi networks open Windows Settings. Windows lets apps connect only audio devices over Bluetooth.
-- The hot zone avoids the window buttons, but it shares the top edge with browser tabs. It can be turned off in the settings.
-- The panel does not appear in screenshots or screen shares, because the glass background captures the screen behind it.
-
 ## Credits
 
-The approach of compiling a C# helper at runtime with Windows' own compiler, and waiting on WinRT calls without the SDK, the glass rendering, the colours and the springs come from [island](https://github.com/yatinannam/island) by yatinannam (MIT).
+The glass, the springs, the colours and the way the C# helper is built come from [island](https://github.com/yatinannam/island) by yatinannam (MIT).
+
+## License
+
+[MIT](LICENSE)
