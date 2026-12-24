@@ -5,7 +5,9 @@
 //
 // Covers: master and per-app volume, the default output device, built-in
 // screen brightness (WMI), external monitor brightness (DDC/CI), the Wi-Fi and
-// Bluetooth radios, paired Bluetooth devices, the power mode and media keys.
+// Bluetooth radios, joining Wi-Fi networks, Bluetooth devices, the power mode,
+// the taskbar and media keys. Also reports {"type":"event"} when Wi-Fi or a
+// Bluetooth device connects or disconnects.
 //
 // stdin commands:
 //   watch 1|0              poll the audio state every 400 ms while 1
@@ -15,8 +17,14 @@
 //   appvol <pid> <0..1>    an app's volume     appmute <pid> 1|0
 //   device <endpoint id>   make it the default output for every role
 //   bright <0..100>        built-in screen     mon <index> <0..100>
-//   scan                   look for Wi-Fi networks (wifi.js reads the result)
+//   scan                   look for Wi-Fi networks
+//   wifi join <ssid hex> [password, base64 of UTF-8]
+//   wifi leave   wifi forget <ssid hex>
 //   radio wifi|bt 1|0
+//   bt scan 1|0   bt pair|connect|disconnect|remove <address>
+//   bt yes [pin]   bt no   answer to a pairing question ({"type":"btask"})
+//   taskbar                where it is and whether it hides
+//   wina 1|0               take Win+A while 1 ({"type":"wina"})
 //   night 1|0   dark 1|0   hotspot 1|0
 //   power efficiency|balanced|performance
 //   media play|next|prev
@@ -43,6 +51,7 @@ static class Program {
   static readonly object outLock = new object();
   static string lastAudio = "";
   static bool watching = false;
+  public static bool Watching { get { return watching; } }
 
   [MTAThread]
   static int Main() {
@@ -62,6 +71,10 @@ static class Program {
     reader.IsBackground = true;
     reader.Start();
     Dimmer.Start();
+    SafeRun(Wlan.Start);
+    SafeRun(delegate () { Events.Wifi(Wlan.Current()); });
+    Background(Bt.Start);
+    SafeRun(SendTaskbar);
 
     while (!queue.IsCompleted) {
       string first;
@@ -96,6 +109,7 @@ static class Program {
   static string KeyOf(string cmd) {
     var p = cmd.Split(' ');
     if (p.Length >= 3 && (p[0] == "appvol" || p[0] == "appmute" || p[0] == "mon" || p[0] == "radio")) return p[0] + " " + p[1];
+    if (p[0] == "wifi" || p[0] == "bt") return cmd; // these are steps, not values
     return p[0];
   }
 
@@ -119,8 +133,10 @@ static class Program {
         SafeRun(SendToggles);
         Background(SendHotspot);
         SafeRun(SendRadios);
+        SafeRun(Wlan.Send);
         SafeRun(delegate () { Monitors.Refresh(); SendDisplay(); });
-        SafeRun(SendBluetooth);
+        SafeRun(Bt.Send);
+        SafeRun(SendTaskbar);
         break;
       case "vol": Audio.SetMaster(Clamp01(Num(p, 1))); SendAudio(true); break;
       case "mute": Audio.SetMute(Flag(p, 1)); SendAudio(true); break;
@@ -153,6 +169,32 @@ static class Program {
         break;
       }
       case "scan": Wlan.Scan(); break;
+      case "wifi": {
+        string what = p.Length > 1 ? p[1] : "", rest = p.Length > 2 ? p[2] : "";
+        if (what == "leave") Wlan.Leave();
+        else if (what == "forget") Wlan.Forget(rest);
+        else if (what == "join") {
+          var a = rest.Split(' ');
+          string key = a.Length > 1 ? Encoding.UTF8.GetString(Convert.FromBase64String(a[1])) : null;
+          Background(delegate () { Wlan.Join(a[0], key); });
+        }
+        break;
+      }
+      case "bt": {
+        string what = p.Length > 1 ? p[1] : "", rest = p.Length > 2 ? p[2] : "";
+        switch (what) {
+          case "scan": Background(delegate () { Bt.Scan(rest == "1"); }); break;
+          case "connect": Background(delegate () { Bt.Link(rest, true); }); break;
+          case "disconnect": Background(delegate () { Bt.Link(rest, false); }); break;
+          case "pair": Background(delegate () { Bt.Pair(rest); }); break;
+          case "remove": Background(delegate () { Bt.Remove(rest); }); break;
+          case "yes": Bt.Answer(true, rest.Length > 0 ? rest : null); break;
+          case "no": Bt.Answer(false, null); break;
+        }
+        break;
+      }
+      case "taskbar": SendTaskbar(); break;
+      case "wina": WinA.Watch(Flag(p, 1)); break;
       case "power": Power.Set(p.Length > 1 ? p[1] : ""); SendPower(); break;
       case "media": Keys.Media(p.Length > 1 ? p[1] : ""); break;
       default: Error("unknown command " + op); break;
@@ -186,11 +228,7 @@ static class Program {
     Write(sb.Append('}').ToString());
   }
 
-  static void SendBluetooth() {
-    Write("{\"type\":\"bt\",\"devices\":" + Bt.Json() + "}");
-  }
-
-  static void Background(Action a) { ThreadPool.QueueUserWorkItem(delegate { SafeRun(a); }); }
+  public static void Background(Action a) { ThreadPool.QueueUserWorkItem(delegate { SafeRun(a); }); }
 
   static string Bool(bool? b) { return b.HasValue ? (b.Value ? "true" : "false") : "null"; }
 
@@ -203,6 +241,11 @@ static class Program {
     bool? on = null;
     try { if (!Hotspot.Get(out on)) return; } catch (Exception) { }
     Write("{\"type\":\"hotspot\",\"on\":" + Bool(on) + "}");
+  }
+
+  static void SendTaskbar() {
+    string json = Taskbar.Json();
+    if (json != null) Write(json);
   }
 
   static void SendPower() {
@@ -725,61 +768,703 @@ static class Radios {
   }
 }
 
+// Wi-Fi through the Native Wifi API: the list, joining, leaving and forgetting.
+// Networks are named by the hex of their SSID, which can be any 32 bytes.
+// A password is only ever in memory and in the profile given to Windows; no
+// message or error text here may contain it.
 static class Wlan {
-  public static void Scan() {
-    uint version;
-    IntPtr h, list;
-    if (WlanOpenHandle(2, IntPtr.Zero, out version, out h) != 0) return;
-    try {
-      if (WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return;
-      try {
-        // WLAN_INTERFACE_INFO_LIST: count, index, then 532-byte entries that start with the GUID.
-        int n = Marshal.ReadInt32(list);
-        for (int i = 0; i < n; i++) {
-          var id = (Guid)Marshal.PtrToStructure(new IntPtr(list.ToInt64() + 8 + i * 532), typeof(Guid));
-          uint r = WlanScan(h, ref id, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-          if (r != 0) throw new InvalidOperationException("Wi-Fi scan error " + r);
-        }
-      } finally { WlanFreeMemory(list); }
-    } finally { WlanCloseHandle(h, IntPtr.Zero); }
+  const uint ACM = 8; // auto-configuration notifications
+  static IntPtr handle = IntPtr.Zero;
+  static Guid iface;
+  static bool hasIface;
+  static WLAN_NOTIFICATION_CALLBACK callback; // kept, or the GC would free it
+  static readonly object gate = new object();
+  static readonly AutoResetEvent changed = new AutoResetEvent(false);
+  // The attempt that is running.
+  static string joining;  // its SSID in hex
+  static int attempt;
+  static uint reason;
+  static readonly ManualResetEvent done = new ManualResetEvent(false);
+
+  class Net { public string id, ssid, profile; public int signal, auth, cipher; public bool secure, saved, current; }
+
+  public static void Start() {
+    if (Open()) Program.Background(Loop);
   }
 
+  static bool Open() {
+    lock (gate) {
+      if (handle == IntPtr.Zero) {
+        uint v;
+        if (WlanOpenHandle(2, IntPtr.Zero, out v, out handle) != 0) { handle = IntPtr.Zero; return false; }
+        callback = Notified;
+        uint prev;
+        WlanRegisterNotification(handle, ACM, false, callback, IntPtr.Zero, IntPtr.Zero, out prev);
+      }
+      IntPtr list;
+      hasIface = false;
+      if (WlanEnumInterfaces(handle, IntPtr.Zero, out list) != 0) return true;
+      // WLAN_INTERFACE_INFO_LIST: count, index, then entries that start with the GUID.
+      if (Marshal.ReadInt32(list) > 0) { iface = (Guid)Marshal.PtrToStructure(At(list, 8), typeof(Guid)); hasIface = true; }
+      WlanFreeMemory(list);
+      return true;
+    }
+  }
+
+  // Runs on Windows' thread: only take notes.
+  static void Notified(IntPtr data, IntPtr ctx) {
+    try {
+      if (Marshal.ReadInt32(data) != ACM) return;
+      int code = Marshal.ReadInt32(data, 4);
+      if ((code == 10 || code == 11) && Marshal.ReadInt32(data, 24) >= 564) { // connected or failed
+        IntPtr p = Marshal.ReadIntPtr(data, 32);
+        string id = Ssid(At(p, 516));
+        lock (gate) if (joining != null && id == joining) { reason = (uint)Marshal.ReadInt32(p, 560); done.Set(); }
+      }
+      // scan done, scan failed, connected, failed, adapter came or went, profiles changed, disconnected
+      if (code == 7 || code == 8 || code == 10 || code == 11 || code == 13 || code == 14 || code == 15 || code == 21) changed.Set();
+    } catch (Exception) { }
+  }
+
+  static void Loop() {
+    while (true) {
+      changed.WaitOne();
+      Thread.Sleep(120); // they come in bursts
+      changed.Reset();
+      Program.SafeRun(delegate () { Open(); Events.Wifi(Current()); });
+      if (Program.Watching) Program.SafeRun(Send);
+    }
+  }
+
+  // The connected network's name, null when there is none.
+  public static string Current() {
+    string id, ssid; int signal;
+    return Now(out id, out ssid, out signal) ? ssid : null;
+  }
+
+  static bool Now(out string id, out string ssid, out int signal) {
+    id = ssid = null; signal = 0;
+    int size; IntPtr p;
+    if (!hasIface || WlanQueryInterface(handle, ref iface, 7 /* current connection */, IntPtr.Zero, out size, out p, IntPtr.Zero) != 0) return false;
+    try {
+      if (Marshal.ReadInt32(p) != 1 /* connected */) return false;
+      id = Ssid(At(p, 520)); ssid = Name(id); signal = Marshal.ReadInt32(p, 576);
+      return true;
+    } finally { WlanFreeMemory(p); }
+  }
+
+  static List<Net> Networks(out bool denied) {
+    denied = false;
+    var nets = new List<Net>();
+    IntPtr list;
+    if (!hasIface) return nets;
+    uint r = WlanGetAvailableNetworkList(handle, ref iface, 0, IntPtr.Zero, out list);
+    if (r == 5) { denied = true; return nets; } // Windows 11 24H2 asks for location access
+    if (r != 0) return nets;
+    try {
+      int n = Marshal.ReadInt32(list);
+      for (int i = 0; i < n; i++) {
+        IntPtr e = At(list, 8 + i * 628L); // WLAN_AVAILABLE_NETWORK
+        int flags = Marshal.ReadInt32(e, 620);
+        var net = new Net {
+          profile = Marshal.PtrToStringUni(e), id = Ssid(At(e, 512)), signal = Marshal.ReadInt32(e, 604),
+          secure = Marshal.ReadInt32(e, 608) != 0, auth = Marshal.ReadInt32(e, 612), cipher = Marshal.ReadInt32(e, 616),
+          current = (flags & 1) != 0, saved = (flags & 2) != 0,
+        };
+        if (net.id.Length == 0) continue; // hidden
+        net.ssid = Name(net.id);
+        // The same name can be listed once per profile and per security type.
+        int old = nets.FindIndex(delegate (Net x) { return x.id == net.id; });
+        if (old < 0) nets.Add(net);
+        else if (Rank(net) > Rank(nets[old])) nets[old] = net;
+      }
+    } finally { WlanFreeMemory(list); }
+    nets.Sort(delegate (Net a, Net b) { return Rank(b).CompareTo(Rank(a)); });
+    return nets;
+  }
+
+  static int Rank(Net n) { return (n.current ? 2000 : 0) + (n.saved ? 1000 : 0) + n.signal; }
+
+  // "open", "key" (a password), "company" (802.1X: a user name, certificates) or
+  // "other" (nothing this code can build a profile for).
+  static string Kind(Net n) {
+    switch (n.auth) {
+      case 1: return n.secure ? "key" : "open"; // secured + open = WEP
+      case 10: return "open"; // OWE: encrypted, but no password
+      case 2: case 4: case 7: case 9: return "key";
+      case 3: case 6: case 8: case 11: return "company";
+      default: return "other";
+    }
+  }
+
+  public static void Send() {
+    if (!Open()) return;
+    bool denied;
+    var nets = Networks(out denied);
+    string id, ssid; int signal;
+    bool on = Now(out id, out ssid, out signal);
+    var sb = new StringBuilder("{\"type\":\"wifi\",\"current\":");
+    if (on) sb.Append("{\"id\":" + Program.Str(id) + ",\"ssid\":" + Program.Str(ssid) + ",\"signal\":" + signal + "}"); else sb.Append("null");
+    sb.Append(",\"needsLocation\":" + (denied ? "true" : "false") + ",\"networks\":[");
+    for (int i = 0; i < nets.Count && i < 30; i++) {
+      var n = nets[i];
+      if (i > 0) sb.Append(',');
+      sb.Append("{\"id\":" + Program.Str(n.id) + ",\"ssid\":" + Program.Str(n.ssid) + ",\"signal\":" + n.signal);
+      sb.Append(",\"kind\":\"" + Kind(n) + "\",\"saved\":" + (n.saved ? "true" : "false") + "}");
+    }
+    Program.Write(sb.Append("]}").ToString());
+  }
+
+  public static void Scan() {
+    if (!Open() || !hasIface) return;
+    uint r = WlanScan(handle, ref iface, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    // Radio off or busy: the list stays as it is.
+    if (r != 0) Send();
+  }
+
+  // Joins a network. `key` is null for a saved or open one. Blocks until it
+  // worked or not, so it runs in the background; a newer attempt replaces it.
+  public static void Join(string id, string key) {
+    if (!Open() || !hasIface) return;
+    bool denied;
+    var net = Networks(out denied).Find(delegate (Net n) { return n.id == id; });
+    if (net == null) { Joined(id, "failed", "gone"); return; }
+    string kind = Kind(net);
+    bool fresh = !net.saved || key != null;
+    if (fresh && (kind == "company" || kind == "other" || (kind == "key" && key == null))) { Joined(id, "failed", "unsupported"); return; }
+
+    int mine;
+    lock (gate) { mine = ++attempt; joining = id; reason = 0; done.Reset(); }
+    Joined(id, "connecting", null);
+    string profile = net.saved ? net.profile : null;
+    string before = null; // a saved profile whose password gets replaced
+    if (fresh) {
+      if (net.saved) before = GetProfile(profile); else profile = net.ssid;
+      uint why;
+      // A new network never overwrites a profile that happens to have its name.
+      uint r = WlanSetProfile(handle, ref iface, 0, Xml(net, profile, key), null, net.saved, IntPtr.Zero, out why);
+      if (r != 0) { Finish(mine, id, key != null && r != 183 ? "password" : "failed", r == 183 ? "name taken" : "profile " + why); return; }
+    }
+    var p = new WLAN_CONNECTION_PARAMETERS { profile = profile, bssType = 1 };
+    uint c = WlanConnect(handle, ref iface, ref p, IntPtr.Zero);
+    bool heard = c == 0 && done.WaitOne(30000);
+    uint got;
+    bool latest;
+    lock (gate) { latest = mine == attempt; got = reason; }
+    if (heard && latest && got == 0) { Finish(mine, id, "connected", null); return; }
+    // It did not work: leave nothing behind, and put back what was there.
+    if (fresh) {
+      uint why;
+      if (before != null) WlanSetProfile(handle, ref iface, 0, before, null, true, IntPtr.Zero, out why);
+      else WlanDeleteProfile(handle, ref iface, profile, IntPtr.Zero);
+    }
+    if (latest) Finish(mine, id, kind == "key" && heard && BadKey(got) ? "password" : "failed", c != 0 ? "error " + c : heard ? "reason " + got.ToString("x") : "timeout");
+  }
+
+  // 48014: "key mismatch suspected". 48005: the key exchange was not answered.
+  // 48012: Windows says the key has the wrong form.
+  static bool BadKey(uint r) { return r == 0x48014 || r == 0x48005 || r == 0x48012; }
+
+  static void Finish(int mine, string id, string state, string why) {
+    lock (gate) { if (mine != attempt) return; joining = null; }
+    Joined(id, state, why);
+    Send();
+  }
+
+  static void Joined(string id, string state, string why) {
+    Program.Write("{\"type\":\"wifijoin\",\"id\":" + Program.Str(id) + ",\"state\":\"" + state + "\",\"why\":" + Program.Str(why) + "}");
+  }
+
+  public static void Leave() {
+    lock (gate) { attempt++; joining = null; done.Set(); }
+    if (Open() && hasIface) Check(WlanDisconnect(handle, ref iface, IntPtr.Zero), "disconnect");
+  }
+
+  public static void Forget(string id) {
+    bool denied;
+    if (!Open()) return;
+    var net = Networks(out denied).Find(delegate (Net n) { return n.id == id && n.saved; });
+    if (net != null) Check(WlanDeleteProfile(handle, ref iface, net.profile, IntPtr.Zero), "forget");
+    Send();
+  }
+
+  static void Check(uint r, string what) { if (r != 0) throw new InvalidOperationException("Wi-Fi " + what + " error " + r); }
+
+  static string GetProfile(string name) {
+    IntPtr xml; uint flags = 0, access;
+    if (WlanGetProfile(handle, ref iface, name, IntPtr.Zero, out xml, ref flags, out access) != 0) return null;
+    try { return Marshal.PtrToStringUni(xml); } finally { WlanFreeMemory(xml); }
+  }
+
+  static string Xml(Net n, string name, string key) {
+    string auth, enc;
+    bool wep = n.auth == 2 || (n.auth == 1 && n.secure);
+    switch (n.auth) {
+      case 2: auth = "shared"; break;
+      case 4: auth = "WPAPSK"; break;
+      case 7: auth = "WPA2PSK"; break;
+      case 9: auth = "WPA3SAE"; break;
+      case 10: auth = "OWE"; break;
+      default: auth = "open"; break;
+    }
+    enc = wep ? "WEP" : auth == "open" ? "none" : n.cipher == 2 ? "TKIP" : "AES";
+    string shared = "";
+    if (key != null && enc != "none" && auth != "OWE")
+      shared = "<sharedKey><keyType>" + (wep || (key.Length == 64 && auth != "WPA3SAE") ? "networkKey" : "passPhrase") +
+        "</keyType><protected>false</protected><keyMaterial>" + Esc(key) + "</keyMaterial></sharedKey>";
+    // Routers that offer WPA2 and WPA3 together report WPA3.
+    string mixed = n.auth == 9 ? "<transitionMode xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v4\">true</transitionMode>" : "";
+    return "<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>" + Esc(name) + "</name>" +
+      "<SSIDConfig><SSID><hex>" + n.id + "</hex></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode>" +
+      "<MSM><security><authEncryption><authentication>" + auth + "</authentication><encryption>" + enc + "</encryption><useOneX>false</useOneX>" + mixed + "</authEncryption>" +
+      shared + "</security></MSM></WLANProfile>";
+  }
+
+  // XML text; characters XML cannot hold at all become "?".
+  public static string Esc(string s) {
+    var sb = new StringBuilder();
+    for (int i = 0; i < s.Length; i++) {
+      char ch = s[i];
+      if (ch == '&') sb.Append("&amp;");
+      else if (ch == '<') sb.Append("&lt;");
+      else if (ch == '>') sb.Append("&gt;");
+      else if (ch == '"') sb.Append("&quot;");
+      else if (ch == '\'') sb.Append("&apos;");
+      else if (char.IsHighSurrogate(ch) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { sb.Append(ch).Append(s[++i]); }
+      else if (ch < 0x20 || ch > 0xFFFD || char.IsSurrogate(ch)) sb.Append('?');
+      else sb.Append(ch);
+    }
+    return sb.ToString();
+  }
+
+  static IntPtr At(IntPtr p, long offset) { return new IntPtr(p.ToInt64() + offset); }
+
+  // DOT11_SSID (length, 32 bytes) as hex.
+  static string Ssid(IntPtr p) {
+    int n = Math.Max(0, Math.Min(32, Marshal.ReadInt32(p)));
+    var b = new byte[n];
+    Marshal.Copy(At(p, 4), b, 0, n);
+    return BitConverter.ToString(b).Replace("-", "");
+  }
+
+  static string Name(string hex) {
+    var b = new byte[hex.Length / 2];
+    for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+    return Encoding.UTF8.GetString(b);
+  }
+
+  delegate void WLAN_NOTIFICATION_CALLBACK(IntPtr data, IntPtr ctx);
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WLAN_CONNECTION_PARAMETERS { public int mode; [MarshalAs(UnmanagedType.LPWStr)] public string profile; public IntPtr ssid, bssids; public int bssType; public uint flags; }
+
   [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);
-  [DllImport("wlanapi.dll")] static extern uint WlanCloseHandle(IntPtr handle, IntPtr reserved);
+  [DllImport("wlanapi.dll")] static extern uint WlanRegisterNotification(IntPtr handle, uint source, bool ignoreDuplicates, WLAN_NOTIFICATION_CALLBACK cb, IntPtr ctx, IntPtr reserved, out uint previous);
   [DllImport("wlanapi.dll")] static extern uint WlanEnumInterfaces(IntPtr handle, IntPtr reserved, out IntPtr list);
   [DllImport("wlanapi.dll")] static extern uint WlanScan(IntPtr handle, ref Guid iface, IntPtr ssid, IntPtr ie, IntPtr reserved);
+  [DllImport("wlanapi.dll")] static extern uint WlanGetAvailableNetworkList(IntPtr handle, ref Guid iface, uint flags, IntPtr reserved, out IntPtr list);
+  [DllImport("wlanapi.dll")] static extern uint WlanQueryInterface(IntPtr handle, ref Guid iface, int op, IntPtr reserved, out int size, out IntPtr data, IntPtr type);
+  [DllImport("wlanapi.dll")] static extern uint WlanConnect(IntPtr handle, ref Guid iface, ref WLAN_CONNECTION_PARAMETERS p, IntPtr reserved);
+  [DllImport("wlanapi.dll")] static extern uint WlanDisconnect(IntPtr handle, ref Guid iface, IntPtr reserved);
+  [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern uint WlanSetProfile(IntPtr handle, ref Guid iface, uint flags, string xml, string security, bool overwrite, IntPtr reserved, out uint reason);
+  [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern uint WlanGetProfile(IntPtr handle, ref Guid iface, string name, IntPtr reserved, out IntPtr xml, ref uint flags, out uint access);
+  [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern uint WlanDeleteProfile(IntPtr handle, ref Guid iface, string name, IntPtr reserved);
   [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr p);
 }
 
+// Tells when Wi-Fi or a Bluetooth device connects or disconnects, for island's
+// peeks. Whatever is there at the start is not news, and neither is a link that
+// drops and comes back within a few seconds.
+static class Events {
+  const int DROP_MS = 5000, CONNECT_MS = 700;
+  class Link { public string told, now, name; public int turn; public Timer timer; } // timer: kept, or the GC could stop it
+  static readonly Dictionary<string, Link> links = new Dictionary<string, Link>();
+
+  public static void Wifi(string ssid) { Set("wifi", "wifi", ssid, ssid); }
+  public static void Bt(string id, string name, bool connected) { Set("bt", "bt" + id, name, connected ? name : null); }
+
+  // `now` is what the link is connected to, null for nothing.
+  static void Set(string kind, string key, string name, string now) {
+    int turn;
+    Link l;
+    lock (links) {
+      if (!links.TryGetValue(key, out l)) { links[key] = new Link { told = now, now = now, name = name }; return; }
+      if (name != null) l.name = name;
+      if (l.now == now) return;
+      l.now = now;
+      turn = ++l.turn;
+    }
+    l.timer = new Timer(delegate {
+      string was, isNow;
+      lock (links) {
+        if (l.turn != turn || l.told == l.now) return;
+        was = l.told; isNow = l.now; l.told = l.now;
+      }
+      Program.Write("{\"type\":\"event\",\"kind\":\"" + kind + "\",\"name\":" + Program.Str(isNow ?? was) + ",\"connected\":" + (isNow != null ? "true" : "false") + "}");
+    }, null, now == null ? DROP_MS : CONNECT_MS, Timeout.Infinite);
+  }
+}
+
 static class Bt {
-  // Paired devices from Windows' own list. Asking for association endpoints
-  // instead starts a radio scan that takes up to 30 s.
-  public static string Json() {
-    var seen = new Dictionary<string, bool>();
-    var order = new List<string>();
-    foreach (var d in Program.Await(DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true)))) {
-      try {
-        using (var b = Program.Await(BluetoothDevice.FromIdAsync(d.Id)))
-          if (b != null) Add(seen, order, d.Name, b.ConnectionStatus == BluetoothConnectionStatus.Connected);
-      } catch (Exception) { Add(seen, order, d.Name, false); }
+  class Dev { public string id, name; public bool connected; public Guid container; public List<string> aeps = new List<string>(); }
+
+  const string Container = "System.Devices.Aep.ContainerId", Address = "System.Devices.Aep.DeviceAddress", Linked = "System.Devices.Aep.IsConnected";
+  static readonly string[] Props = { Container, Address, Linked };
+  static readonly AutoResetEvent changed = new AutoResetEvent(false);
+  static readonly List<DeviceWatcher> paired = new List<DeviceWatcher>(); // kept alive
+  static readonly object gate = new object();
+
+  // Follows the paired devices: added, removed, connected, disconnected.
+  public static void Start() {
+    foreach (var sel in Selectors(true)) {
+      var w = DeviceInformation.CreateWatcher(sel, Props, DeviceInformationKind.AssociationEndpoint);
+      w.Added += delegate { changed.Set(); };
+      w.Updated += delegate { changed.Set(); };
+      w.Removed += delegate { changed.Set(); };
+      paired.Add(w);
+      w.Start();
     }
-    foreach (var d in Program.Await(DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)))) {
-      try {
-        using (var b = Program.Await(BluetoothLEDevice.FromIdAsync(d.Id)))
-          if (b != null) Add(seen, order, d.Name, b.ConnectionStatus == BluetoothConnectionStatus.Connected);
-      } catch (Exception) { Add(seen, order, d.Name, false); }
+    while (true) {
+      changed.WaitOne();
+      Thread.Sleep(150);
+      changed.Reset();
+      Program.SafeRun(delegate () {
+        var list = Paired();
+        foreach (var d in list) Events.Bt(d.id, d.name, d.connected);
+        if (Program.Watching) Send(list);
+      });
     }
-    var parts = new List<string>();
-    foreach (var name in order) parts.Add("{\"name\":" + Program.Str(name) + ",\"connected\":" + (seen[name] ? "true" : "false") + "}");
-    return "[" + string.Join(",", parts) + "]";
   }
 
-  // Dual-mode devices show up in both lists; connected on either counts.
-  static void Add(Dictionary<string, bool> seen, List<string> order, string name, bool connected) {
-    if (string.IsNullOrEmpty(name)) return;
-    if (!seen.ContainsKey(name)) { order.Add(name); seen[name] = connected; }
-    else if (connected) seen[name] = true;
+  static string[] Selectors(bool isPaired) {
+    return new[] { BluetoothDevice.GetDeviceSelectorFromPairingState(isPaired), BluetoothLEDevice.GetDeviceSelectorFromPairingState(isPaired) };
   }
+
+  // Paired devices, one per address: dual-mode devices are in both lists.
+  static List<Dev> Paired() {
+    var list = new List<Dev>();
+    foreach (var sel in Selectors(true))
+      foreach (var d in Program.Await(DeviceInformation.FindAllAsync(sel, Props, DeviceInformationKind.AssociationEndpoint))) {
+        string id = AddressOf(d);
+        if (id == null || string.IsNullOrEmpty(d.Name)) continue;
+        var dev = list.Find(delegate (Dev x) { return x.id == id || x.name == d.Name; });
+        if (dev == null) { dev = new Dev { id = id, name = d.Name }; list.Add(dev); }
+        dev.aeps.Add(d.Id);
+        object v;
+        if (d.Properties.TryGetValue(Linked, out v) && v is bool && (bool)v) dev.connected = true;
+        if (d.Properties.TryGetValue(Container, out v) && v is Guid) dev.container = (Guid)v;
+      }
+    return list;
+  }
+
+  static string AddressOf(DeviceInformation d) {
+    object v;
+    string s = d.Properties.TryGetValue(Address, out v) ? v as string : null;
+    return s == null ? null : s.Replace(":", "").ToUpperInvariant();
+  }
+
+  static Dev Find(string id) { return Paired().Find(delegate (Dev d) { return d.id == id; }); }
+
+  public static void Send() { Send(Paired()); }
+
+  // "audio": this device can be connected and disconnected from here.
+  static void Send(List<Dev> list) {
+    var parts = new List<string>();
+    foreach (var d in list)
+      parts.Add("{\"id\":" + Program.Str(d.id) + ",\"name\":" + Program.Str(d.name) + ",\"connected\":" + (d.connected ? "true" : "false") +
+        ",\"audio\":" + (BtAudio.Can(d.container) ? "true" : "false") + "}");
+    Program.Write("{\"type\":\"bt\",\"devices\":[" + string.Join(",", parts) + "]}");
+  }
+
+  static void Result(string op, string id, string state, string why = null) {
+    Program.Write("{\"type\":\"btstep\",\"op\":\"" + op + "\",\"id\":" + Program.Str(id) + ",\"state\":\"" + state + "\",\"why\":" + Program.Str(why) + "}");
+  }
+
+  // Asks the audio driver, then waits to see whether it happened.
+  public static void Link(string id, bool on) {
+    string op = on ? "connect" : "disconnect";
+    var d = Find(id);
+    if (d == null || !BtAudio.Can(d.container)) { Result(op, id, "failed", "not possible"); return; }
+    Result(op, id, "busy");
+    BtAudio.Send(d.container, on);
+    var sw = Stopwatch.StartNew();
+    while (sw.ElapsedMilliseconds < 12000) {
+      Thread.Sleep(300);
+      d = Find(id);
+      if (d != null && d.connected == on) { Result(op, id, "done"); Send(); return; }
+    }
+    Result(op, id, "failed", "timeout");
+  }
+
+  public static void Remove(string id) {
+    var d = Find(id);
+    if (d == null) return;
+    Result("remove", id, "busy");
+    bool ok = true;
+    foreach (var aep in d.aeps) {
+      var r = Program.Await(Info(aep).Pairing.UnpairAsync(), 20000);
+      if (r.Status != DeviceUnpairingResultStatus.Unpaired && r.Status != DeviceUnpairingResultStatus.AlreadyUnpaired) ok = false;
+    }
+    Result("remove", id, ok ? "done" : "failed");
+    Send();
+  }
+
+  // The list's own objects say "not paired" even when they are; these do not.
+  static DeviceInformation Info(string aep) {
+    return Program.Await(DeviceInformation.CreateFromIdAsync(aep, Props, DeviceInformationKind.AssociationEndpoint), 10000);
+  }
+
+  // ---- finding and pairing
+
+  class Found { public string id, name, aep; }
+  static readonly List<DeviceWatcher> scans = new List<DeviceWatcher>();
+  static readonly List<Found> found = new List<Found>();
+  static int scanTurn, scansLeft;
+
+  public static void Scan(bool on) {
+    int turn;
+    lock (gate) {
+      turn = ++scanTurn;
+      foreach (var w in scans) if (w.Status == DeviceWatcherStatus.Started || w.Status == DeviceWatcherStatus.EnumerationCompleted) w.Stop();
+      scans.Clear();
+      if (on) { found.Clear(); scansLeft = 2; } else scansLeft = 0;
+    }
+    if (on) foreach (var sel in Selectors(false)) {
+      var w = DeviceInformation.CreateWatcher(sel, Props, DeviceInformationKind.AssociationEndpoint);
+      w.Added += delegate (DeviceWatcher s, DeviceInformation d) { Program.SafeRun(delegate () { Add(turn, d); }); };
+      w.Updated += delegate { }; // without it the watcher never completes
+      w.EnumerationCompleted += delegate { lock (gate) if (turn == scanTurn) scansLeft--; SendFound(); };
+      lock (gate) { if (turn != scanTurn) return; scans.Add(w); }
+      w.Start();
+    }
+    SendFound();
+  }
+
+  static void Add(int turn, DeviceInformation d) {
+    string id = AddressOf(d);
+    if (id == null || string.IsNullOrEmpty(d.Name)) return; // dozens of nameless beacons
+    lock (gate) {
+      if (turn != scanTurn || found.Exists(delegate (Found f) { return f.id == id || f.name == d.Name; })) return;
+      found.Add(new Found { id = id, name = d.Name, aep = d.Id });
+    }
+    SendFound();
+  }
+
+  static void SendFound() {
+    var parts = new List<string>();
+    bool busy;
+    lock (gate) {
+      busy = scansLeft > 0;
+      foreach (var f in found) parts.Add("{\"id\":" + Program.Str(f.id) + ",\"name\":" + Program.Str(f.name) + "}");
+    }
+    Program.Write("{\"type\":\"btfound\",\"scanning\":" + (busy ? "true" : "false") + ",\"devices\":[" + string.Join(",", parts) + "]}");
+  }
+
+  static DevicePairingRequestedEventArgs asked; // waiting for the user's answer
+  static Deferral deferral;
+
+  public static void Pair(string id) {
+    Found f;
+    lock (gate) f = found.Find(delegate (Found x) { return x.id == id; });
+    if (f == null) { Result("pair", id, "failed", "gone"); return; }
+    Scan(false); // scanning and pairing at once makes both unreliable
+    Result("pair", id, "busy");
+    var custom = Info(f.aep).Pairing.Custom;
+    TypedEventHandler<DeviceInformationCustomPairing, DevicePairingRequestedEventArgs> ask = delegate (DeviceInformationCustomPairing s, DevicePairingRequestedEventArgs e) {
+      if (e.PairingKind == DevicePairingKinds.ConfirmOnly) { e.Accept(); return; } // the user has just asked for it
+      string kind = e.PairingKind == DevicePairingKinds.DisplayPin ? "show" : e.PairingKind == DevicePairingKinds.ProvidePin ? "enter" : "match";
+      lock (gate) { asked = e; deferral = e.GetDeferral(); }
+      Program.Write("{\"type\":\"btask\",\"id\":" + Program.Str(id) + ",\"kind\":\"" + kind + "\",\"pin\":" + Program.Str(e.Pin) + "}");
+      if (kind == "show") Answer(true, null); // it is typed on the device
+    };
+    custom.PairingRequested += ask;
+    try {
+      var r = Program.Await(custom.PairAsync(DevicePairingKinds.ConfirmOnly | DevicePairingKinds.DisplayPin | DevicePairingKinds.ProvidePin | DevicePairingKinds.ConfirmPinMatch), 90000);
+      bool ok = r.Status == DevicePairingResultStatus.Paired || r.Status == DevicePairingResultStatus.AlreadyPaired;
+      Result("pair", id, ok ? "done" : "failed", r.Status.ToString());
+    } catch (Exception e) { Result("pair", id, "failed", e.GetType().Name); }
+    finally { custom.PairingRequested -= ask; Answer(false, null); }
+    Send();
+  }
+
+  public static void Answer(bool yes, string pin) {
+    DevicePairingRequestedEventArgs a; Deferral d;
+    lock (gate) { a = asked; d = deferral; asked = null; deferral = null; }
+    if (a == null) return;
+    try { if (yes) { if (pin != null) a.Accept(pin); else a.Accept(); } } finally { d.Complete(); }
+  }
+}
+
+// Windows has no public "connect this device". For audio there is one: the
+// Bluetooth audio driver takes a reconnect or disconnect request. The endpoint is
+// found by the device's container ID, because with Intel's audio offload it hangs
+// on Intel's driver and carries no Bluetooth address.
+static class BtAudio {
+  static readonly Guid Set = new Guid("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D"); // KSPROPSETID_BtAudio
+  const int GET = 1, SUPPORT = 0x200;
+
+  public static bool Can(Guid container) {
+    bool any = false;
+    Each(container, delegate (IKsControl ks) { if (Ask(ks, 0, SUPPORT) == 0 && Ask(ks, 1, SUPPORT) == 0) any = true; });
+    return any;
+  }
+
+  public static void Send(Guid container, bool connect) {
+    Each(container, delegate (IKsControl ks) { Ask(ks, connect ? 0 : 1, GET); });
+  }
+
+  static int Ask(IKsControl ks, int id, int flags) {
+    var p = new KSPROPERTY { set = Set, id = id, flags = flags };
+    IntPtr mem = Marshal.AllocHGlobal(64);
+    int got;
+    try { return ks.KsProperty(ref p, Marshal.SizeOf(typeof(KSPROPERTY)), flags == GET ? IntPtr.Zero : mem, flags == GET ? 0 : 4, out got); }
+    finally { Marshal.FreeHGlobal(mem); }
+  }
+
+  static void Each(Guid container, Action<IKsControl> visit) {
+    if (container == Guid.Empty) return;
+    var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+    IMMDeviceCollection all;
+    en.EnumAudioEndpoints(EDataFlow.All, 1 | 4 | 8 /* active, not present, unplugged */, out all);
+    int n;
+    all.GetCount(out n);
+    var seen = new HashSet<string>();
+    for (int i = 0; i < n; i++) {
+      IMMDevice d;
+      all.Item(i, out d);
+      if (ContainerOf(d) != container) continue;
+      try {
+        object o;
+        Guid topo = typeof(IDeviceTopology).GUID, ctl = typeof(IKsControl).GUID;
+        d.Activate(ref topo, 23, IntPtr.Zero, out o);
+        IConnector con;
+        ((IDeviceTopology)o).GetConnector(0, out con);
+        string to;
+        if (con.GetDeviceIdConnectedTo(out to) != 0 || !seen.Add(to)) continue;
+        IMMDevice filter;
+        en.GetDevice(to, out filter);
+        filter.Activate(ref ctl, 23, IntPtr.Zero, out o);
+        visit((IKsControl)o);
+      } catch (Exception) { } // an endpoint left over from another driver
+    }
+  }
+
+  static Guid ContainerOf(IMMDevice d) {
+    IPropertyStore store;
+    d.OpenPropertyStore(0, out store);
+    var key = new PROPERTYKEY { fmtid = new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), pid = 2 };
+    PROPVARIANT pv;
+    store.GetValue(ref key, out pv);
+    var g = pv.vt == 72 /* VT_CLSID */ ? (Guid)Marshal.PtrToStructure(pv.p, typeof(Guid)) : Guid.Empty;
+    PropVariantClear(ref pv);
+    return g;
+  }
+
+  [StructLayout(LayoutKind.Sequential)] struct KSPROPERTY { public Guid set; public int id; public int flags; }
+
+  [ComImport, Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IKsControl { [PreserveSig] int KsProperty(ref KSPROPERTY p, int size, IntPtr data, int dataSize, out int got); }
+
+  [ComImport, Guid("2A07407E-6497-4A18-9787-32F79BD0D98F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IDeviceTopology { void GetConnectorCount(out int count); void GetConnector(int index, out IConnector c); }
+
+  [ComImport, Guid("9C2C4058-23F5-41DE-877A-DF3AF236A09E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IConnector {
+    void GetConnectorType(out int type);
+    void GetDataFlow(out int flow);
+    void ConnectTo(IntPtr other);
+    void Disconnect();
+    void IsConnected([MarshalAs(UnmanagedType.Bool)] out bool on);
+    void GetConnectedTo(out IntPtr other);
+    void GetConnectorIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
+  }
+
+  [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT pv);
+}
+
+// ---- taskbar ------------------------------------------------------------------
+
+static class Taskbar {
+  // Whether it hides itself, which edge it is on, and how thick it is (pixels).
+  public static string Json() {
+    var d = new APPBARDATA();
+    d.size = Marshal.SizeOf(typeof(APPBARDATA));
+    bool hides = (SHAppBarMessage(4 /* ABM_GETSTATE */, ref d).ToInt64() & 1 /* ABS_AUTOHIDE */) != 0;
+    if (SHAppBarMessage(5 /* ABM_GETTASKBARPOS */, ref d) == IntPtr.Zero) return null; // Explorer is restarting
+    bool flat = d.edge == 1 || d.edge == 3;
+    string edge = d.edge == 0 ? "left" : d.edge == 1 ? "top" : d.edge == 2 ? "right" : "bottom";
+    return "{\"type\":\"taskbar\",\"autohide\":" + (hides ? "true" : "false") + ",\"edge\":\"" + edge + "\",\"size\":" + (flat ? d.b - d.t : d.r - d.l) + "}";
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  struct APPBARDATA { public int size; public IntPtr hwnd; public uint msg; public uint edge; public int l, t, r, b; public IntPtr param; }
+  [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+}
+
+// Win+A opens the panel instead of Quick Settings, only while the setting is on.
+// Windows gives no other way: RegisterHotKey refuses Win+A.
+static class WinA {
+  static Thread thread;
+  static uint threadId;
+  static HookProc proc;
+  static bool eaten;
+
+  public static void Watch(bool on) {
+    if (on && thread == null) {
+      thread = new Thread(Loop);
+      thread.IsBackground = true;
+      thread.Priority = ThreadPriority.Highest; // every key on the machine passes here
+      thread.Start();
+    } else if (!on && thread != null) {
+      PostThreadMessage(threadId, 0x12 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
+      thread = null;
+    }
+  }
+
+  static void Loop() {
+    MSG m;
+    PeekMessage(out m, IntPtr.Zero, 0, 0, 0); // gives the thread a queue
+    threadId = GetCurrentThreadId();
+    proc = Hook;
+    IntPtr h = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, proc, GetModuleHandle(null), 0);
+    while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+    UnhookWindowsHookEx(h);
+  }
+
+  static bool Held(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+  static IntPtr Hook(int code, IntPtr msg, IntPtr data) {
+    if (code == 0 && Marshal.ReadInt32(data) == 0x41 /* A */) {
+      int m = msg.ToInt32();
+      bool down = m == 0x100 || m == 0x104;
+      if (down && (Held(0x5B) || Held(0x5C)) && !Held(0x10) && !Held(0x11) && !Held(0x12)) {
+        if (!eaten) {
+          eaten = true;
+          // Another key between Win down and up, or Windows opens Start.
+          keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+          keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+          ThreadPool.QueueUserWorkItem(delegate { Program.Write("{\"type\":\"wina\"}"); });
+        }
+        return (IntPtr)1;
+      }
+      if (!down && eaten) { eaten = false; return (IntPtr)1; }
+    }
+    return CallNextHookEx(IntPtr.Zero, code, msg, data);
+  }
+
+  delegate IntPtr HookProc(int code, IntPtr msg, IntPtr data);
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint msg; public IntPtr w, l; public uint time; public int x, y; }
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr mod, uint thread);
+  [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr msg, IntPtr data);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr hwnd, uint min, uint max);
+  [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr hwnd, uint min, uint max, uint remove);
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 }
 
 // ---- power mode (the slider in Settings > Power) -------------------------------
