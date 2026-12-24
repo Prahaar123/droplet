@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { parse, fromArgs, placeAt } = require('../link');
+const { parse, fromArgs, placeAt, stepAside } = require('../link');
 
 test('the two links', () => {
   assert.deepStrictEqual(parse('prahaar-droplet://open'), { what: 'open' });
@@ -36,4 +36,15 @@ test('the top edge stays where it was asked; a window too tall for it gets short
   assert.deepStrictEqual(at(100, 1000, 150), [100, 878, 360, 150], 'a short window whole');
   assert.deepStrictEqual(at(-99999, -5), [0, 0, 360, 640]);
   assert.deepStrictEqual(at(-1000, 50, 640, { x: -1280, y: 0, width: 1280, height: 720 }), [-1000, 50, 360, 640]);
+});
+
+test('the panel steps aside only when it would lie over the settings', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1152 };
+  const panel = { x: 1500, y: 800, width: 340, height: 332 };
+  const at = (x, y) => stepAside(area, panel, { x, y, width: 360, height: 749 });
+  assert.strictEqual(at(780, 200), 0, 'apart');
+  assert.strictEqual(at(1500, 20), 0, 'above it');
+  assert.strictEqual(panel.x + at(1548, 391), 1548 - 12 - 340, 'left of settings in the corner');
+  assert.strictEqual(stepAside(area, { ...panel, x: 30 }, { x: 12, y: 391, width: 360, height: 749 }) + 30, 384, 'right of them on the other side');
+  assert.strictEqual(stepAside({ ...area, width: 700 }, { ...panel, x: 200 }, { x: 170, y: 391, width: 360, height: 749 }), 0, 'no room: stays');
 });

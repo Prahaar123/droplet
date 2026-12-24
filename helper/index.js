@@ -27,7 +27,8 @@ function needsBuild(exe) {
 
 const PACKED = __dirname.includes('app.asar') ? path.join(process.resourcesPath, 'ccd.exe') : '';
 
-function build(store = false, exe = exeFor(store)) {
+// `extra`: more arguments for the compiler (tests).
+function build(store = false, exe = exeFor(store), extra = []) {
   if (PACKED) return Promise.resolve(PACKED);
   return new Promise((resolve, reject) => {
     if (!needsBuild(exe)) return resolve(exe);
@@ -41,7 +42,7 @@ function build(store = false, exe = exeFor(store)) {
       `/r:${path.join(WINMD, 'Windows.Foundation.winmd')}`,
       `/r:${path.join(WINMD, 'Windows.Devices.winmd')}`,
       `/r:${path.join(WINMD, 'Windows.Networking.winmd')}`,
-      SRC,
+      SRC, ...extra,
     ];
     execFile(path.join(FW, 'csc.exe'), args, { windowsHide: true }, (err, stdout) => {
       if (err) reject(new Error(`csc failed: ${stdout || err.message}`));

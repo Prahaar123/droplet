@@ -36,4 +36,15 @@ function placeAt(work, { x, y }, w, h, margin = 0) {
   return { x: Math.max(work.x, Math.min(x, work.x + work.width - w)), y: top, width: w, height: Math.min(h, end - top) };
 }
 
-module.exports = { SCHEME, parse, fromArgs, placeAt };
+// How far a panel has to move sideways so that it does not lie over the other
+// window: to its left, or right where there is more room. 0: it does not.
+function stepAside(area, panel, other, gap = 12) {
+  const apart = panel.x >= other.x + other.width || panel.x + panel.width <= other.x || panel.y >= other.y + other.height || panel.y + panel.height <= other.y;
+  if (apart) return 0;
+  const left = other.x - gap - panel.width, right = other.x + other.width + gap;
+  const roomLeft = left - area.x, roomRight = area.x + area.width - (right + panel.width);
+  if (roomLeft < 0 && roomRight < 0) return 0; // no room on either side
+  return (roomLeft >= 0 && (roomLeft >= roomRight || roomRight < 0) ? left : right) - panel.x;
+}
+
+module.exports = { SCHEME, parse, fromArgs, placeAt, stepAside };

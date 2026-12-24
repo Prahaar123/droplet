@@ -45,8 +45,8 @@ Unknown extra fields MUST be ignored.
 
 - Not for what is already connected when droplet starts.
 - Connected: after the link has held for 0.7 s.
-- Disconnected: after 5 s, and not at all if the link is back by then.
-- Moving from one network to another gives only the "connected" of the new one.
+- Disconnected: after 1.5 s, and not at all if the link is back by then (5 s in droplet 1.0.0). So switching Wi-Fi off and on gives a "disconnected" and then a "connected", often only a few seconds apart. Both are meant to be seen.
+- Moving from one network to another gives only the "connected" of the new one, unless it takes longer than 1.5 s.
 
 ### What island has to change
 

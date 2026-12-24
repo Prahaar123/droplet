@@ -71,7 +71,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Night light:** Windows ignores a record whose whole-second timestamp is not newer than its own, while the registry already says otherwise. `Night` writes at most once in 1.05 s, always the last wanted state, with max(now, last + 1). It also watches the key, so a change made elsewhere reaches the button. To test, compare with the "Turn on/off now" button in Windows Settings, not with the registry.
 - **Accent** (`settings/options.js`): `--accent` and `--on-accent`, used for everything that is on, switches, selected rows, main buttons and focus rings. Mono is the default. `accent()` shifts any colour until it has 4.5:1 on the tiles, and picks black or white to go on it. This replaces the older rules for "on" colours.
 - **Settings window** (`settings/`): `store.js` (defaults, checks, file), `window.js`, `settings.html` + `page.js` (island's look), `options.js` (buttons and accents, also used by the panel). It knows nothing of the panel; `main.js` gives it a `host`.
-  - While it is open the panel stays open beside it, to show the changes. A click elsewhere or Esc closes both.
+  - Opening it, from anywhere, does not open the panel; one that is open stays. The panel comes out only for a change that can be seen on it (`SEEN` in `store.js`: background, transparency, theme, accent, buttons, position), without taking the focus, beside the settings if it would lie over them (`stepAside`), and closes with them. A click elsewhere or Esc closes both.
   - It is shown only after the page has drawn and reported its height; before that, the "shown" message is lost and the window stays blank.
   - Hotkeys need two of Ctrl, Alt and Shift, or one with an F key, so Ctrl+C can't be taken from every app. A taken one is refused and the old one stays.
   - Theme sets `nativeTheme.themeSource`; the Dark mode button still switches Windows itself.
@@ -91,7 +91,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
 
 ## Connection events, for island's peeks
 
-The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 5 s and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected".
+The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. A drop is held back for 1.5 s (the owner wants to see Wi-Fi switched off and on; 5 s hid it) and forgotten if the link returns; a connection for 0.7 s; changing networks gives only the new "connected" if it is that quick.
 
 It also sends them to island's named pipe (`Island` in `ccd.cs`), with islandctl's checks: same Windows user, identification level only. No island, no message. `docs/ISLAND-LINK.md` is the exact spec; change it together with the code. `ccd.exe --test-event wifi|bt <name> 1|0` sends one by hand. Island 1.1.0 ignores them until its side is made.
 

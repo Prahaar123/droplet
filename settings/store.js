@@ -53,6 +53,11 @@ function clean(raw, store = false) {
   return out;
 }
 
+// The settings that change how the panel looks or where it is: it is shown for
+// them, and for nothing else in the settings window.
+const SEEN = ['look', 'transparency', 'theme', 'accent', 'buttons', 'position'];
+const seen = (a, b) => SEEN.some((k) => String(a[k]) !== String(b[k]));
+
 class Store {
   constructor(dir, store = false) {
     this.clean = (raw) => clean(raw, store);
@@ -104,4 +109,4 @@ class Store {
   flush() { if (this.timer) this.save(); }
 }
 
-module.exports = { Store, DEFAULTS, clean, goodKeys };
+module.exports = { Store, DEFAULTS, clean, goodKeys, seen };

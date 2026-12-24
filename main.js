@@ -14,7 +14,7 @@ const edition = require('./edition');
 const link = require('./link');
 const island = require('./island');
 const update = require('./update');
-const { Store, goodKeys } = require('./settings/store');
+const { Store, goodKeys, seen } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
 
 const STORE = edition.isStore();
@@ -152,7 +152,8 @@ function position(how) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-function place(d, how) {
+// `clear`: a window the panel must not cover.
+function place(d, how, clear) {
   const wa = d.workArea, s = d.bounds;
   const pos = position(how);
   let b;
@@ -179,6 +180,10 @@ function place(d, how) {
       b = { x: edge === 'left' ? s.x + bar : s.x + s.width - bar - WIN_W, y: s.y + s.height - height, width: WIN_W, height };
       spot = { origin: edge, x: edge === 'left' ? 10 : WIN_W - PANEL_W - 10, bottom: below };
     }
+  }
+  if (clear && (spot.origin === 'top' || spot.origin === 'bottom')) {
+    const y = spot.top === undefined ? b.y + b.height - spot.bottom - PANEL_H : b.y + spot.top;
+    b.x += Math.round(link.stepAside(d.workArea, { x: b.x + spot.x, y, width: PANEL_W, height: PANEL_H }, clear));
   }
   const now = win.getBounds();
   if (['x', 'y', 'width', 'height'].some((k) => b[k] !== now[k])) win.setBounds(b);
@@ -221,9 +226,9 @@ function open(how) {
 function show(how, d) {
   state = 'opening';
   panelRect = null;
-  place(d, how);
-  win.show();
-  if (!settingsWin.visible) win.focus();
+  const beside = settingsWin.visible; // to show a change: they keep the focus and stay in front
+  place(d, how, beside ? settingsWin.bounds : null);
+  if (beside) { win.showInactive(); settingsWin.raise(); } else { win.show(); win.focus(); }
   leaveSince = 0;
   // From the hot zone: the way along the edge to the panel is fine too. With
   // the hotkey or the tray the cursor is elsewhere, so it has to come here first.
@@ -391,7 +396,9 @@ function apply(old) {
   if (changed('updates')) checkUpdates();
   if (changed('winA')) helper.send(`wina ${settings.winA ? 1 : 0}`);
   if (changed('hotZone') && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
-  if (changed('position') && settingsWin.visible) show('key', screen.getDisplayMatching(win.getBounds())); // drops again, in the new place
+  // The panel comes out to show the change. For a new position it drops again.
+  const isOpen = state === 'open' || state === 'opening';
+  if (settingsWin.visible && (isOpen ? changed('position') : seen(old, settings))) show('key', screen.getDisplayMatching(settingsWin.bounds));
   settingsWin.update();
 }
 
@@ -437,14 +444,13 @@ settingsWin = new SettingsWindow({
   },
   hidden() {
     if (recording) { recording = false; setHotkey(); }
-    close(); // the panel was only held open to show the changes
+    close(); // the panel was only there to show the changes
   },
   keepOpen: () => win.isFocused(),
 });
 
-// The panel stays open next to the settings, so every change can be seen.
+// Only the settings. The panel stays as it is until a change is worth seeing (apply).
 function openSettings(at) {
-  open('key');
   settingsWin.show(at);
 }
 

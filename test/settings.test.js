@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Store, DEFAULTS, clean, goodKeys } = require('../settings/store');
+const { Store, DEFAULTS, clean, goodKeys, seen } = require('../settings/store');
 
 test('anything that is not a settings object gives the defaults', () => {
   for (const raw of [null, undefined, [], 'x', 5, true]) assert.deepStrictEqual(clean(raw), DEFAULTS);
@@ -60,4 +60,10 @@ test('a bad value in a change keeps the old one; the file survives a round trip 
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test('the panel comes out only for changes that can be seen on it', () => {
+  const change = (patch) => seen(DEFAULTS, clean({ ...DEFAULTS, ...patch }));
+  for (const p of [{ look: 'glass' }, { transparency: 20 }, { theme: 'dark' }, { accent: 'blue' }, { buttons: ['calc', 'night', 'hotspot', 'snip'] }, { position: 'top-left' }]) assert.ok(change(p), JSON.stringify(p));
+  for (const p of [{}, { hotkey: false }, { keys: 'Ctrl+Shift+K' }, { trayClick: false }, { hotZone: false }, { winA: true }, { updates: false }]) assert.ok(!change(p), JSON.stringify(p));
 });

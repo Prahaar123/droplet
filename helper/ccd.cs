@@ -1125,7 +1125,7 @@ static class Wlan {
 // peeks. Whatever is there at the start is not news, and neither is a link that
 // drops and comes back within a few seconds.
 static class Events {
-  const int DROP_MS = 5000, CONNECT_MS = 700;
+  const int DROP_MS = 1500, CONNECT_MS = 700;
   class Link { public string told, now, name; public int turn; public Timer timer; } // timer: kept, or the GC could stop it
   static readonly Dictionary<string, Link> links = new Dictionary<string, Link>();
 

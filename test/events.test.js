@@ -38,3 +38,17 @@ test('no island: nothing happens; island: one line of JSON per event', async (t)
     server.close();
   }
 });
+
+// The real Events class, with test/events.cs as the program around it.
+test('off and on again gives both events, a short drop gives none', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droplet-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const exe = await build(false, path.join(dir, 'events.exe'), [path.join(__dirname, 'events.cs'), '/main:EventsTest']);
+  const out = await new Promise((resolve) => { execFile(exe, [], { env: { ...process.env, ISLAND_PIPE: `${PIPE}-none` } }, (_e, o) => resolve(o)); });
+  const all = out.trim().split('\n').map((l) => JSON.parse(l)).map((m) => `${m.name} ${m.connected ? 'on' : 'off'}`);
+  const of = (...names) => all.filter((l) => names.includes(l.split(' ')[0]));
+  assert.deepStrictEqual(of('Home_5G', 'Library_WiFi'), ['Home_5G off', 'Home_5G on', 'Library_WiFi on'], 'Wi-Fi off and on, then another network');
+  assert.deepStrictEqual(of('Headphones'), ['Headphones off', 'Headphones on']);
+  assert.deepStrictEqual(of('Blip'), [], 'back within the second');
+  assert.deepStrictEqual(of('Speaker'), ['Speaker off'], 'stays off');
+});
