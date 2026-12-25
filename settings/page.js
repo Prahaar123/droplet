@@ -11,7 +11,7 @@
   // Natural height of the page, so main can size the window to it.
   const reportSize = () => api.resize($('scroll').scrollHeight);
 
-  const SWITCHES = ['hotkey', 'trayClick', 'winA', 'note', 'noteDrag', 'noteHotkey', 'noteHidden'];
+  const SWITCHES = ['hotkey', 'trayClick', 'winA', 'note', 'noteDrag', 'noteHotkey', 'noteSave', 'noteHidden'];
   const setSwitch = (id, on) => { $(id).classList.toggle('on', on); $(id).setAttribute('aria-checked', String(on)); };
 
   function render(next) {
@@ -181,8 +181,8 @@
     return NAMED[code] || '';
   }
 
-  // Two of them, the panel's and Dragnote's: the button's id is the setting's name.
-  const HOTKEYS = ['keys', 'noteKeys'];
+  // The panel's and Dragnote's two: the button's id is the setting's name.
+  const HOTKEYS = ['keys', 'noteKeys', 'noteSaveKeys'];
   let held = '';
   function renderKeys() {
     for (const id of HOTKEYS) {
@@ -199,7 +199,7 @@
       note.classList.toggle('warn', !rec && !!text);
     }
   }
-  // While recording main lets go of both hotkeys, or they would open something.
+  // While recording main lets go of all hotkeys, or they would open something.
   function record(id) {
     if (recording === id) return;
     const was = recording;
@@ -249,7 +249,7 @@
     if (r) {
       held = '';
       if (r.ok) { refused = {}; recording = ''; }
-      else if (r.why !== 'weak') { refused = { id: recording, text: `${r.keys} is ${r.why === 'ours' ? 'droplet’s other hotkey' : 'taken by another app'}.` }; recording = ''; }
+      else if (r.why !== 'weak') { refused = { id: recording, text: `${r.keys} is ${r.why === 'ours' ? 'another hotkey of droplet' : 'taken by another app'}.` }; recording = ''; }
       p = next;
     }
     render(next);

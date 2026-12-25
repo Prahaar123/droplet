@@ -131,3 +131,31 @@ test('the last tab and place are kept; a broken file gives the defaults', () => 
   const r = new Place(file);
   assert.deepStrictEqual([r.tab, r.rect], ['rough', null]);
 });
+
+test('copied text goes on a new line at the end, also after a change elsewhere', () => {
+  const n = fresh();
+  assert.ok(n.append('rough', 'one'));
+  assert.ok(n.append('rough', 'two\nthree'));
+  assert.strictEqual(on('rough.txt'), 'one\ntwo\nthree', 'no empty line in front or between');
+  fs.writeFileSync(path.join(dir, 'rough.txt'), 'theirs\r\n');
+  assert.ok(n.append('rough', 'four'));
+  assert.strictEqual(on('rough.txt'), 'theirs\r\nfour');
+  assert.deepStrictEqual(fs.readdirSync(dir), ['rough.txt']);
+});
+
+test('copied text never goes into a file that cannot be read, and a failure is told', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fs.mkdirSync(dir, { recursive: true });
+  const bytes = Buffer.from('\uFEFFhello', 'utf16le');
+  fs.writeFileSync(path.join(dir, 'rough.txt'), bytes);
+  assert.ok(!fresh().append('rough', 'x'));
+  assert.deepStrictEqual(fs.readFileSync(path.join(dir, 'rough.txt')), bytes);
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, 'in the way');
+  const n = new Notes(dir);
+  assert.ok(!n.append('rough', 'secret'));
+  assert.ok(!logged.join().includes('secret'));
+  fs.unlinkSync(dir);
+  t.mock.timers.tick(2000);
+  assert.strictEqual(on('rough.txt'), 'secret', 'it is still saved once it can be');
+});

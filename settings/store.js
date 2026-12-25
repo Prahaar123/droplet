@@ -22,6 +22,8 @@ const DEFAULTS = {
   noteDrag: true,      // out of the top left corner
   noteHotkey: true,
   noteKeys: 'Ctrl+Alt+N',
+  noteSave: true,      // copied text to the end of Rough
+  noteSaveKeys: 'Ctrl+Alt+R',
   noteHidden: true,    // from screenshots, recordings and screen shares
 };
 
@@ -49,7 +51,7 @@ function clean(raw, store = false) {
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(raw[k])) out[k] = raw[k];
   for (const k of SWITCHES) if (typeof raw[k] === 'boolean') out[k] = raw[k];
   if (Number.isFinite(raw.transparency)) out.transparency = Math.round(Math.min(100, Math.max(0, raw.transparency)));
-  for (const k of ['keys', 'noteKeys']) if (goodKeys(raw[k])) out[k] = raw[k];
+  for (const k of ['keys', 'noteKeys', 'noteSaveKeys']) if (goodKeys(raw[k])) out[k] = raw[k];
   if (Array.isArray(raw.buttons)) {
     // Always four different ones: gaps are filled with the first ones left.
     const known = raw.buttons.filter((b) => buttonKeys(store).includes(b));

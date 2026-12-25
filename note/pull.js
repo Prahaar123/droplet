@@ -21,6 +21,7 @@
   const FOLLOW = [3000, 98]; // about 30 ms behind the cursor: enough to feel like water
   const MOVED = 50;   // and so does a drag shorter than this, wherever on the bulge it began
   const BACK = [520, 30];
+  const DRIP = { at: 42, size: 17, hold: 0.45, fall: 0.17 }; // px, px, s, s: the tiny drop that says "saved"
   const FLY = 0.15;   // s, corner to note with the hotkey
 
   class Pull extends Droplet {
@@ -50,6 +51,7 @@
 
     // The corner was touched: it pops out, and can be grabbed.
     arm(on) {
+      if (on && this.phase === 'drip') this.phase = 'closed'; // the user comes first
       if (on === this.armed || (on && this.phase !== 'closed' && this.phase !== 'hint')) return;
       this.armed = on;
       if (!on) { this.hint(this.near); return; }
@@ -65,6 +67,41 @@
       this.phase = 'hint';
       if (this.reduced) for (const s of [this.mw, this.mh, this.a]) s.jump(s.t);
       this._start();
+    }
+
+    // Text was saved without opening the note: a tiny drop shows up beside the
+    // corner, and the corner drinks it. Never while anything else moves here.
+    drip() {
+      if (this.armed || (this.phase !== 'closed' && this.phase !== 'hint')) return;
+      if (this.phase === 'closed') { this.mw.jump(10); this.mh.jump(0); }
+      this.cx.jump(DRIP.at); this.cy.jump(DRIP.at);
+      this.w.jump(this.reduced ? DRIP.size : 2);
+      this.w.set(DRIP.size, 700, 32);
+      this.h.jump(this.w.x);
+      this.mw.set(10, 420, 34); this.mh.set(0, 420, 34);
+      this.a.jump(0);
+      this.splash = [];
+      this.grown = 1;
+      this.sunk = false;
+      this.t = 0;
+      this.phase = 'drip';
+      this._start();
+    }
+
+    _drip(dt) {
+      this.mw.step(dt); this.mh.step(dt);
+      const q = (this.t - DRIP.hold) / DRIP.fall;
+      if (this.sunk || (this.reduced && q >= 1)) {
+        if (this.reduced || this.mh.x < 0.4) { this.phase = 'closed'; if (this.near > 0) this.hint(this.near); }
+        return;
+      }
+      this.w.step(dt);
+      this.h.jump(this.w.x);
+      if (q <= 0 || this.reduced) return;
+      const at = DRIP.at * (1 - Math.pow(Math.min(1, q), 1.8));
+      this.cx.jump(at); this.cy.jump(at);
+      if (q > 0.4) { this.mw.set(34, 2600, 80); this.mh.set(11, 2600, 80); }
+      if (q >= 1) { this.sunk = true; this.mw.set(10, 700, 50); this.mh.set(0, 700, 50); }
     }
 
     get reach() { return Math.hypot(this.cx.x, this.cy.x); }
@@ -204,6 +241,7 @@
       this.a.step(dt);
       if (this.phase === 'hint' && (Math.abs(this.a.x - this.a.t) > 0.002 || Math.abs(this.a.v) > 0.02)) this.resting = false;
       switch (this.phase) {
+        case 'drip': this._drip(dt); break;
         case 'pull':
           this.cx.step(dt); this.cy.step(dt);
           this._feed(dt);
@@ -283,8 +321,7 @@
       const D = this.drop;
       s.corner = Bulge.curve(s.mw, s.mh, this.a.x);
       if (this.phase === 'hint') s.alpha = lerp(0.25 + 0.2 * this.level, 1, clamp(this.a.x, 0, 1));
-      if (this.phase === 'caught') s.body = null;
-      if (this.phase === 'caught') s.goo = false;
+      if (this.phase === 'caught' || (this.phase === 'drip' && this.sunk)) { s.body = null; s.goo = false; }
       if (this.phase === 'pull' || this.phase === 'back' || this.phase === 'fly' || this.phase === 'home' || this.phase === 'spread') this._neck(s.splash);
       if (s.body && this.phase !== 'open') s.glint = clamp(1 - (s.body.w - D) / (D * 1.6), 0, 1) * (this.phase === 'home' || this.phase === 'shrink' ? 1 : this.grown);
       return s;

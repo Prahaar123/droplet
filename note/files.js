@@ -46,6 +46,8 @@ function read(file) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
+const joined = (text, more) => text + (text && !text.endsWith('\n') ? '\n' : '') + more;
+
 class Notes {
   constructor(dir, onStatus = () => {}) {
     this.dir = dir;
@@ -91,6 +93,16 @@ class Notes {
     t.text = text;
     t.dirty = true;
     if (!this.timer) this.timer = setTimeout(() => this.flush(), SAVE_MS);
+  }
+
+  // On a new line at the end, for the hotkey while the note is closed. True: it is on the disk.
+  append(tab, text) {
+    this.load(); // the file may have been changed elsewhere
+    const t = this.tabs[tab];
+    if (t.unreadable) return false;
+    this.set(tab, joined(t.text, text));
+    this.flush();
+    return !t.dirty;
   }
 
   // Everything that is not on the disk yet. False: some of it still isn't.

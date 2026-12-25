@@ -6,7 +6,7 @@
 // resting the cursor on the top edge of the screen (the hot zone).
 
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
-  nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences, net } = require('electron');
+  nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences, net, clipboard } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -81,7 +81,8 @@ const store = new Store(app.getPath('userData'), STORE);
 let settings = store.values;
 let settingsWin = null;
 let note = null;         // Dragnote (note/index.js)
-const taken = { keys: false, noteKeys: false }; // another app has our hotkeys
+const HOTKEYS = { keys: 'hotkey', noteKeys: 'noteHotkey', noteSaveKeys: 'noteSave' }; // the keys, and what turns them on
+const taken = { keys: false, noteKeys: false, noteSaveKeys: false }; // another app has our hotkeys
 let recording = false;   // the settings window is listening for a new one
 let blocker = null;      // Keep awake, until droplet quits
 const hotZoneOn = () => (settings.hotZone === null ? taskbar.autohide : settings.hotZone);
@@ -242,6 +243,19 @@ const windowId = (w) => String(w.getNativeWindowHandle().readBigUInt64LE(0));
 const takeKeyboard = (w) => helper.send(`focus ${windowId(w)}`);
 const returnKeyboard = (w) => helper.send(`unfocus ${windowId(w)}`);
 
+// What was copied last. The helper reads it, only when asked; null if it doesn't answer.
+const clips = new Map(); // id -> who waits
+let clipId = 0;
+function readClipboard() {
+  const id = String(++clipId);
+  return new Promise((done) => {
+    const end = (msg) => { clearTimeout(timer); clips.delete(id); done(msg && { state: msg.state, seq: msg.seq, text: Buffer.from(msg.text, 'base64').toString('utf8') }); };
+    const timer = setTimeout(end, 2000, null); // too late then: the user has gone on
+    clips.set(id, end);
+    helper.send(`clip ${id}`);
+  });
+}
+
 function open(how) {
   if (!win || note.pulling || state === 'open' || state === 'opening') return;
   afterClose = null;
@@ -356,10 +370,11 @@ let registered = [];
 function setHotkey() {
   for (const k of registered) globalShortcut.unregister(k);
   registered = [];
-  for (const [on, keys, run] of [[settings.hotkey, 'keys', () => toggle('key')], [settings.note && settings.noteHotkey, 'noteKeys', () => note.toggle()]]) {
+  const run = { keys: () => toggle('key'), noteKeys: () => note.toggle(), noteSaveKeys: () => note.saveCopied() };
+  for (const [keys, on] of Object.entries(HOTKEYS)) {
     taken[keys] = false;
-    if (!on || recording) continue;
-    if (tryKeys(settings[keys], run)) registered.push(settings[keys]);
+    if (!settings[on] || (keys !== 'keys' && !settings.note) || recording) continue;
+    if (tryKeys(settings[keys], run[keys])) registered.push(settings[keys]);
     else { taken[keys] = true; console.error(`${settings[keys]} is taken by another app`); }
   }
 }
@@ -437,7 +452,7 @@ function apply(old) {
   if (changed('note')) { if (settings.note) note.start(); else note.stop(); }
   if (changed('noteDrag', 'noteHidden')) note.refresh();
   if (changed('look') && state !== 'closed') sendCapture(screen.getDisplayMatching(win.getBounds()));
-  if (changed('hotkey', 'keys', 'note', 'noteHotkey', 'noteKeys')) { setHotkey(); tray.setToolTip(tip()); }
+  if (changed('note', ...Object.keys(HOTKEYS), ...Object.values(HOTKEYS))) { setHotkey(); tray.setToolTip(tip()); }
   if (changed('updates')) checkUpdates();
   if (changed('winA')) helper.send(`wina ${settings.winA ? 1 : 0}`);
   if (changed('hotZone') && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
@@ -476,16 +491,16 @@ settingsWin = new SettingsWindow({
         if (recording !== !!value) { recording = !!value; setHotkey(); }
         return undefined;
       case 'notes': return openNotes();
-      case 'keys': case 'noteKeys': {
+      case 'keys': case 'noteKeys': case 'noteSaveKeys': {
         if (!goodKeys(value)) return settingsWin.update({ keysResult: { ok: false, why: 'weak' } });
-        const mine = name === 'keys' ? { keys: value, hotkey: true } : { noteKeys: value, noteHotkey: true };
-        const other = name === 'keys' ? 'noteKeys' : 'keys'; // droplet's own other hotkey, let go of while recording
-        const free = value !== settings[other] && tryKeys(value);
+        const mine = { [name]: value, [HOTKEYS[name]]: true };
+        const ours = Object.keys(HOTKEYS).some((k) => k !== name && settings[k] === value); // let go of while recording
+        const free = !ours && tryKeys(value);
         if (free) globalShortcut.unregister(value); // only a test; setHotkey takes it
         recording = false;
         if (free) set(mine);
         setHotkey();
-        return settingsWin.update({ keysResult: { ok: free, why: value === settings[other] ? 'ours' : 'taken', keys: value } });
+        return settingsWin.update({ keysResult: { ok: free, why: ours ? 'ours' : 'taken', keys: value } });
       }
     }
     return undefined;
@@ -506,6 +521,8 @@ note = new Dragnote({
   busy: () => state !== 'closed',
   askFull: (p) => helper.send(`full ${p.x} ${p.y}`),
   changed: () => { if (helper) watchMouse(); },
+  readClipboard,
+  writeClipboard: (text) => clipboard.writeText(text),
   windowId,
   takeKeyboard,
   returnKeyboard,
@@ -546,6 +563,7 @@ function startHelper() {
     switch (msg.type) {
       case 'down': note.clicked(screen.getCursorScreenPoint()); return clicked();
       case 'focus': return note.keyboard(msg.window, msg.ok === true);
+      case 'clip': if (clips.has(msg.id)) clips.get(msg.id)(msg); return;
       case 'full': return note.fullscreen(msg);
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;

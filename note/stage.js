@@ -35,7 +35,7 @@
   function paint(d) {
     const s = d.shapes();
     if (!s) { glass.clear(); return; }
-    if (d.phase !== 'hint') {
+    if (d.phase !== 'hint' && d.phase !== 'drip') {
       const pad = 44;
       let x0 = Infinity, y0 = Infinity, x1 = 0, y1 = 0;
       const add = (x, y, X, Y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); };
@@ -113,6 +113,7 @@
   on('look', (l) => glass.setConfig(l));
   on('capture', (info) => glass.start(info));
   on('hint', (level) => pull.hint(level));
+  on('drip', () => pull.drip());
   on('size', (s) => { screen = s; });
   on('spread', (rect) => pull.spread(rect).then(() => { if (pull.phase === 'open') send('spread'); }));
   // The note's window has drawn itself: this one can go.

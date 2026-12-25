@@ -10,6 +10,8 @@
 //   host.capture(win, d)      sends win the screen's picture, with Glass on
 //   host.takeKeyboard(win), host.returnKeyboard(win), host.windowId(win)
 //                             the answer comes to keyboard()
+//   host.readClipboard()      { state, seq, text } of what was copied last, from the helper
+//   host.writeClipboard(text) for a result that is clicked
 //   host.busy()               the Control Center is open: the corner is off
 //   host.askFull({ x, y })    asks the helper whether a fullscreen app is there
 //   host.changed()            the note opened or closed
@@ -30,7 +32,10 @@ const GRACE_MS = 150;     // the bulge stays armed this long after the cursor le
 const STUCK_MS = 1500;    // a page that doesn't answer never leaves a big window behind
 const ANSWER_MS = 600;    // no word from the helper about the keyboard by then: assume the worst
 const FADE_MS = 80;
-const FROM_NOTE = new Set(['note-ready', 'loaded', 'keyboard', 'painted', 'close', 'text', 'tab', 'clear', 'undo', 'pin', 'grab']);
+const ADD_MS = 1000;      // for the open note to add copied text
+const AGAIN_MS = 1200;    // the same copy again this soon is a key held down
+const RESULT = /^-?(?:Rs |[₹$€£])?\d[\de.-]{0,30}$/; // all a page may copy
+const FROM_NOTE = new Set(['note-ready', 'loaded', 'keyboard', 'painted', 'close', 'text', 'tab', 'clear', 'undo', 'pin', 'grab', 'added', 'copy']);
 const GRABS = ['move', 'right', 'bottom', 'both'];
 const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
 
@@ -57,6 +62,9 @@ class Dragnote {
     this.pinned = false;
     this.asked = 0;
     this.corners = new Map(); // display id -> { win, bounds, probe, full }
+    this.live = false;     // the note's page has the text: only it may change it
+    this.adding = Promise.resolve();
+    this.copied = { seq: -1, at: 0 }; // the copy that was added last
     this.armed = null;     // the display whose bulge can be grabbed
     this.left = 0;         // since when the cursor is off it
     this.rebuild = () => { if (this.on && this.stageReady) { this._corners(); this._refit(); } };
@@ -94,7 +102,7 @@ class Dragnote {
     for (const t of [this.stuck, this.answer, this.hideTimer]) clearTimeout(t);
     for (const w of [this.stage, this.note]) if (w && !w.isDestroyed()) w.destroy();
     this.stage = this.note = this.noteReady = null;
-    this.stageReady = false;
+    this.stageReady = this.live = this.dripNext = false;
     this.host.changed();
   }
 
@@ -165,6 +173,7 @@ class Dragnote {
     win.on('closed', () => {
       if (this.note !== win) return;
       this.note = this.noteReady = null;
+      this.live = false;
       this.grab = null;
       // Alt+F4: the drop's window may still be big.
       if (this.on && this.isOpen) { this.save(); this._idle(); }
@@ -397,8 +406,10 @@ class Dragnote {
       case 'tab':
         if (TABS.includes(data)) { this.place.tab = data; this.place.save(); }
         return undefined;
-      case 'clear': case 'undo':
-        if (TABS.includes(data) && this.notes[name](data)) this._send(this.note, 'note', { tab: data, ...this.notes.view(data) });
+      case 'added': if (this.added) this.added(data); return undefined;
+      case 'copy': if (typeof data === 'string' && RESULT.test(data)) this.host.writeClipboard(data); return undefined;
+      case 'clear': case 'undo': // only Rough has them
+        if (data === 'rough' && this.notes[name](data)) this._send(this.note, 'note', { tab: data, ...this.notes.view(data) });
         return undefined;
       case 'pin': this.pinned = data === true; return undefined;
       case 'grab':
@@ -435,10 +446,12 @@ class Dragnote {
     this.host.changed();
     if (open && this.closeNext) this.close();
     this.closeNext = false;
+    if (this.dripNext) this._drip();
   }
 
   _hideNote() {
     clearTimeout(this.hideTimer);
+    this.live = false;
     if (!this.note || this.note.isDestroyed()) return;
     this._mouse(this.note, false);
     this.note.hide(); // and Windows gives the focus back to the app below
@@ -468,6 +481,7 @@ class Dragnote {
     this._bounds(this.note, place.around(this.rect));
     this._send(this.note, 'look', this._look());
     const loaded = new Promise((done) => { this.loaded = done; });
+    this.live = true;
     this._send(this.note, 'load', { tab: this.place.tab, notes: this.notes.load(), saved: !this.notes.failed });
     await loaded;
     if (this.state !== 'opening' || !this.note || this.note.isDestroyed()) return false;
@@ -498,6 +512,43 @@ class Dragnote {
 
   async _reveal() {
     if (await this.entered && this.state === 'opening') this._send(this.note, 'show');
+  }
+
+  // ---- Save to Rough: the copied text goes to the end of it. No window opens and
+  // the keyboard stays where it is; the tiny drop is shown only once it is saved.
+
+  saveCopied() {
+    if (!this.on) return;
+    const read = this.host.readClipboard(); // now: the next copy is another press
+    this.adding = this.adding.then(async () => {
+      const c = await read;
+      if (!this.on || !c || c.state !== 'text') return;
+      const text = c.text.replace(/\r\n?/g, '\n').replace(/^\s*\n|\s+$/g, '');
+      const now = Date.now(), again = c.seq === this.copied.seq && now - this.copied.at < AGAIN_MS;
+      this.copied = { seq: c.seq, at: now };
+      if (text && !again && await this._add(text)) this._drip();
+    }).catch((e) => console.error('Dragnote: not added,', e.code || e.name));
+  }
+
+  // Two writers would lose text: while the note is open, its page adds it.
+  async _add(text) {
+    if (!this.live) return this.notes.append('rough', text);
+    const ok = await new Promise((done) => {
+      this.added = done;
+      setTimeout(done, ADD_MS, false);
+      this._send(this.note, 'add', text);
+    });
+    this.notes.flush();
+    return ok === true && !this.notes.tabs.rough.dirty;
+  }
+
+  _drip() {
+    this.dripNext = this.state !== 'closed' && this.state !== 'open'; // the big drop first
+    if (this.dripNext || !this.stageReady) return;
+    this._disarm();
+    this._display(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id);
+    this._send(this.stage, 'look', this._look());
+    this._send(this.stage, 'drip');
   }
 
   toggle() {

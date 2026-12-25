@@ -36,6 +36,7 @@ test('every on/off setting can be switched, and only with true or false', () => 
 
 test('Dragnote: on and hidden from screen shares by default, its hotkey checked like the other', () => {
   assert.deepStrictEqual(['note', 'noteDrag', 'noteHotkey', 'noteHidden', 'noteKeys'].map((k) => DEFAULTS[k]), [true, true, true, true, 'Ctrl+Alt+N']);
+  assert.deepStrictEqual([DEFAULTS.noteSave, DEFAULTS.noteSaveKeys, clean({ noteSaveKeys: 'Ctrl+V' }).noteSaveKeys, clean({ noteSaveKeys: 'Ctrl+Alt+V' }).noteSaveKeys], [true, 'Ctrl+Alt+R', 'Ctrl+Alt+R', 'Ctrl+Alt+V']);
   assert.strictEqual(clean({ noteKeys: 'Ctrl+N' }).noteKeys, 'Ctrl+Alt+N');
   assert.strictEqual(clean({ noteKeys: 'Ctrl+Shift+N' }).noteKeys, 'Ctrl+Shift+N');
 });

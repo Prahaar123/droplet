@@ -43,7 +43,8 @@ function setup(t) {
   const world = { settings: { noteDrag: true, noteHidden: true }, busy: false, full: new Set(), pos: { x: 900, y: 500 } };
   const wins = {};
   const keys = []; // what is asked of the helper about the keyboard
-  const n = new Dragnote({ windowId: () => '7', takeKeyboard: () => keys.push('take'), returnKeyboard: () => keys.push('return'), dir: path.join(os.tmpdir(), 'no-such-dragnote'), settings: () => world.settings, open: (url, name) => { if (n.options(name, url)) n.created(new Win(), name); }, look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
+  const copy = { state: 'text', seq: 1, text: 'copied' }, copied = [];
+  const n = new Dragnote({ readClipboard: () => { copied.push('read'); return Promise.resolve(copy.state && { ...copy }); }, writeClipboard: (s) => copied.push(s), windowId: () => '7', takeKeyboard: () => keys.push('take'), returnKeyboard: () => keys.push('return'), dir: path.join(os.tmpdir(), 'no-such-dragnote'), settings: () => world.settings, open: (url, name) => { if (n.options(name, url)) n.created(new Win(), name); }, look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
   n.start();
   n.stage.onSend = (name, d) => {
     if (name === 'note-corners') for (const id of d) { wins[id] = new Win(); n.stage.webContents.emit('did-create-window', wins[id], { frameName: `corner-${id}` }); }
@@ -56,7 +57,7 @@ function setup(t) {
   tick();
   const noteSays = (name, d) => ipcMain.emit('note', { sender: n.note.webContents }, name, d);
   const told = () => n.note.sent.map(([name, d]) => (name === 'note-keyboard' ? `keyboard ${d}` : name.slice(5)));
-  return { n, wins, world, say, tick, at, keys, noteSays, told };
+  return { n, wins, say, tick, at, keys, noteSays, told, copy, copied, world };
 }
 const DIAGONAL = (r) => [r * Math.SQRT1_2, r * Math.SQRT1_2];
 
@@ -231,4 +232,83 @@ test('closing gives it back: at once with Esc, after the click has landed otherw
 test('the note is ready from the start, so the hotkey does not wait for it', (t) => {
   const { n } = setup(t);
   assert.ok(n.note && !n.note.isVisible());
+});
+
+// ---- Save to Rough
+
+// The notes are never on the disk here: what is added is only written down.
+async function saver(t, how) {
+  const s = how ? await opened(t, how) : setup(t), added = [];
+  s.n.notes.append = (tab, text) => { added.push([tab, text]); return s.ok !== false; };
+  s.n.notes.flush = () => true;
+  const drips = () => s.n.stage.sent.filter(([name]) => name === 'note-drip').length;
+  const press = async () => { s.n.saveCopied(); await soon(); await soon(); };
+  return Object.assign(s, { added, drips, press });
+}
+
+test('Save to Rough: text is added, a drop says so, no window and no keyboard', async (t) => {
+  const s = await saver(t);
+  s.copy.text = '\r\n  two\r\nlines \r\n\r\n';
+  await s.press();
+  assert.deepStrictEqual(s.added, [['rough', '  two\nlines']]);
+  assert.strictEqual(s.drips(), 1);
+  assert.ok(!s.n.note.isVisible() && s.n.state === 'closed');
+  assert.deepStrictEqual(s.keys, []);
+});
+
+test('the clipboard is read only on the press; private, empty or no text adds nothing', async (t) => {
+  const s = await saver(t);
+  for (let i = 0; i < 200; i++) s.tick();
+  assert.deepStrictEqual(s.copied, []);
+  for (const state of ['private', 'none', 'busy', 'long', '']) { s.copy.state = state; s.copy.text = 'secret'; await s.press(); }
+  s.copy.state = 'text'; s.copy.text = ' \n '; await s.press();
+  assert.deepStrictEqual([s.added, s.drips(), s.copied.length], [[], 0, 6]);
+});
+
+test('no drop when it could not be saved', async (t) => {
+  const s = await saver(t);
+  s.ok = false;
+  await s.press();
+  assert.deepStrictEqual([s.added.length, s.drips()], [1, 0]);
+});
+
+test('a key held down adds it once; the next copy, or later, adds again', async (t) => {
+  const s = await saver(t);
+  for (let i = 0; i < 40; i++) { await s.press(); t.mock.timers.tick(i ? 33 : 1000); }
+  assert.strictEqual(s.added.length, 1);
+  s.copy.seq = 2; await s.press();
+  t.mock.timers.tick(1300); await s.press();
+  assert.strictEqual(s.added.length, 3);
+});
+
+test('while the note is open its page adds it, never the file behind its back', async (t) => {
+  const s = await saver(t, 'drop');
+  s.noteSays('loaded'); await soon(); s.say('reveal'); await soon(); s.say('spread'); s.noteSays('painted');
+  const { keys } = s;
+  await s.press();
+  assert.deepStrictEqual(s.n.note.sent.at(-1), ['note-add', 'copied']);
+  s.noteSays('added', true); await soon();
+  assert.deepStrictEqual([s.added, s.drips()], [[], 0], 'the big drop is still moving');
+  s.say('idle');
+  assert.deepStrictEqual([s.n.state, s.drips()], ['open', 1]);
+  assert.deepStrictEqual(keys, ['take'], 'only from opening it');
+  // Closing: still the page's, until its window is gone.
+  s.copy.seq = 2; s.noteSays('close'); s.say('held');
+  await s.press();
+  assert.deepStrictEqual([s.n.note.sent.at(-1)[0], s.added], ['note-add', []]);
+  s.noteSays('added', true); t.mock.timers.tick(100); s.say('idle'); await soon();
+  s.copy.seq = 3; await s.press();
+  assert.strictEqual(s.added.length, 1);
+});
+
+test('a page may copy a result, and nothing else; Clear is only for Rough', (t) => {
+  const { n, noteSays, copied } = setup(t);
+  for (const s of ['₹700', 'Rs 1000', '-$2.50', '1.5e30', '-0.3']) noteSays('copy', s);
+  assert.strictEqual(copied.length, 5);
+  for (const s of ['', 'hello', '₹', '1 2', '5\n6', '7'.repeat(50), null, { a: 1 }]) noteSays('copy', s);
+  assert.strictEqual(copied.length, 5);
+  const did = [];
+  n.notes.clear = (tab) => { did.push(tab); return false; }; n.notes.undo = n.notes.clear;
+  for (const name of ['clear', 'undo']) for (const tab of ['important', 'rough', '../x']) noteSays(name, tab);
+  assert.deepStrictEqual(did, ['rough', 'rough']);
 });

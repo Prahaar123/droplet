@@ -157,3 +157,37 @@ test('with reduced motion the note is there and gone at once', () => {
   d.close();
   assert.strictEqual(d.phase, 'closed');
 });
+
+test('the tiny drop: beside the corner, then into it, all inside the small window', () => {
+  const d = new Pull(host);
+  d.drip();
+  let most = 0, big = 0, ms = 0;
+  frames(80, (i) => {
+    const s = d.shapes();
+    if (!s) return;
+    ms = i * 1000 / 60;
+    most = Math.max(most, s.mw, s.body ? s.body.x + s.body.w : 0);
+    big = Math.max(big, s.body ? s.body.w : 0);
+  });
+  assert.ok(most < 60 && big > 15 && big < 22, `${most} ${big}`);
+  assert.ok(ms > 550 && ms < 900, `${ms} ms`);
+  assert.strictEqual(d.phase, 'closed');
+});
+
+test('the tiny drop never gets in the way: arming, opening and a drag come first', () => {
+  const d = new Pull(host);
+  d.drip(); frames(10); d.arm(true);
+  assert.ok(d.armed && d.phase === 'hint');
+  d.drip();
+  assert.strictEqual(d.phase, 'hint', 'not over an armed bulge');
+  d.pull(100, 100); d.drip();
+  assert.strictEqual(d.phase, 'pull');
+  const e = new Pull(host);
+  e.drip(); frames(10); e.spread(NOTE); frames(90);
+  assert.strictEqual(e.phase, 'open');
+  const h = new Pull(host);
+  h.hint(0.5); frames(10); h.drip(); h.hint(0.8); frames(90);
+  assert.strictEqual(h.phase, 'hint', 'the hint is back afterwards');
+  const r = new Pull(host, { reducedMotion: true });
+  r.drip(); frames(10); assert.ok(r.shapes().body); frames(60); assert.strictEqual(r.shapes(), null);
+});
