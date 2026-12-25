@@ -41,7 +41,7 @@ header { flex: none; position: relative; height: 66px; padding: 24px 16px 0; dis
 
 /* The text field and, behind it, the same text unseen with the results in it.
    Both wrap alike, so a result sits right after its "=". */
-.page { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 6px 0 16px; padding-right: 6px; display: grid; align-content: stretch; scrollbar-gutter: stable; }
+.page { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 6px 0 16px; padding-right: 6px; display: grid; grid-template-rows: minmax(max-content, 1fr); scrollbar-gutter: stable; }
 .page::-webkit-scrollbar { width: 4px; }
 .page::-webkit-scrollbar-thumb { background: var(--track); border-radius: 2px; }
 .page > * {
@@ -49,11 +49,25 @@ header { flex: none; position: relative; height: 66px; padding: 24px 16px 0; dis
   font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: normal; tab-size: 4;
   white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
 }
-.page textarea { resize: none; outline: none; background: transparent; color: var(--label); caret-color: var(--accent); overflow: hidden; user-select: text; }
+.page textarea { position: relative; resize: none; outline: none; background: transparent; color: var(--label); caret-color: var(--accent); overflow: hidden; user-select: text; }
 .page textarea::selection { background: var(--accent); color: var(--on-accent); }
 .mirror { position: relative; color: transparent; pointer-events: none; }
+/* Important is the other way round: its text is shown here, so a ticked line can be
+   dim, and the field above it is clear but for the cursor and the selection. */
+#page-important .mirror { color: var(--label); }
+#page-important textarea { color: transparent; }
+.mirror .done { opacity: 0.45; }
+.mirror .box { color: transparent; pointer-events: auto; }
+.mirror .box::before {
+  content: ""; position: absolute; left: calc(50% - 8px); top: calc(50% - 7.5px); width: 15px; height: 15px; box-sizing: border-box;
+  border: 1.5px solid var(--label-2); border-radius: 5px;
+}
+.mirror .box::after { content: ""; position: absolute; inset: -3px -5px; } /* easier to hit */
+.mirror .done .box::before { border-color: var(--accent); background: var(--accent); }
+.mirror .done .box svg { position: absolute; left: calc(50% - 8px); top: calc(50% - 7.5px); width: 15px; height: 15px; fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mirror i { position: relative; font-style: normal; }
-.mirror b { position: absolute; left: 6px; top: 0; font-weight: 600; color: var(--accent); white-space: nowrap; line-height: 1.25; }
+.mirror b { position: absolute; left: 6px; top: 0; font-weight: 600; color: var(--accent); white-space: nowrap; line-height: 1.25; pointer-events: auto; }
+.page textarea.over { cursor: pointer; }
 
 footer { flex: none; height: 40px; padding: 0 30px 8px 18px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--label-2); }
 #status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

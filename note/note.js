@@ -5,7 +5,7 @@
 
 (() => {
   const { on, send } = window.dragnote;
-  const { Maths, Options } = window;
+  const { Maths, Boxes, Options } = window;
   const PAD = 44, RADIUS = 28; // as in place.js, note.css and stage.js
   const $ = (id) => document.getElementById(id);
   const TABS = ['rough', 'important'];
@@ -34,20 +34,46 @@
     area.setAttribute('aria-label', name === 'rough' ? 'Rough note' : 'Important note');
     $('page-' + name).append(mirror, area);
     pages[name] = { el: $('page-' + name), mirror, area, undo: false, unreadable: false };
-    area.addEventListener('input', () => { send('text', { tab: name, text: area.value }); calm(); lines(name); buttons(); });
+    area.addEventListener('input', () => changed(name));
+  }
+  function changed(name) {
+    const text = pages[name].area.value;
+    send('text', { tab: name, text: name === 'important' ? Boxes.toFile(text) : text });
+    calm();
+    lines(name);
+    if (name === tab) follow();
+    buttons();
+  }
+
+  // The cursor stays in view while writing. The field itself can't do it: it only
+  // grows once its copy has the new text. So the copy says where the cursor is.
+  function follow() {
+    const { mirror, area, el } = pages[tab];
+    const walk = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.localName === 'b' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+    let left = area.selectionEnd, node = walk.nextNode();
+    while (node && left >= node.length) { left -= node.length; node = walk.nextNode(); }
+    if (!node) return;
+    const range = document.createRange();
+    range.setStart(node, left);
+    range.setEnd(node, left + 1);
+    const at = range.getBoundingClientRect(), page = el.getBoundingClientRect();
+    area.scrollTop = 0;
+    if (at.bottom + 8 > page.bottom) el.scrollTop += at.bottom + 8 - page.bottom;
+    else if (at.top - 4 < page.top) el.scrollTop += at.top - 4 - page.top;
   }
 
   // The unseen copy: it gives the field its height, and each sum its result.
   // Text goes in as text, never as HTML.
   function lines(name) {
     const { mirror, area } = pages[name];
+    if (name === 'important') { boxes(mirror, area.value); return; }
     const text = area.value, parts = [];
     let from = 0;
     if (text.length < 200000 && text.includes('=')) {
-      for (let at = 0; at <= text.length;) {
-        let end = text.indexOf('\n', at);
-        if (end < 0) end = text.length;
-        const sum = Maths.result(text.slice(at, end));
+      const all = text.split('\n'), sums = Maths.results(all);
+      let at = 0;
+      for (const [i, line] of all.entries()) {
+        const end = at + line.length, sum = sums[i];
         if (sum) {
           const spot = document.createElement('i'), shown = document.createElement('b');
           shown.textContent = sum;
@@ -69,6 +95,102 @@
     const over = all.map((b) => b.getBoundingClientRect().right - right);
     over.forEach((o, i) => { if (o > 0) all[i].style.translate = `${-o}px 1.15em`; });
   }
+
+  // Important: the same, but this text is the one that is seen.
+  function boxes(mirror, text) {
+    const parts = [], all = text.split('\n');
+    for (const [i, line] of all.entries()) {
+      const box = Boxes.find(line), end = i < all.length - 1 ? '\n' : '';
+      if (!box) { parts.push(line + end); continue; }
+      const row = document.createElement('span'), spot = document.createElement('i');
+      spot.className = 'box';
+      spot.textContent = line[box.at];
+      if (box.on) { row.className = 'done'; spot.append($('tick').content.cloneNode(true)); }
+      row.append(line.slice(0, box.at), spot, line.slice(box.at + 1) + end);
+      parts.push(row);
+    }
+    mirror.replaceChildren(...parts, '\u200b');
+  }
+
+  // Part of the text, as if typed: Ctrl+Z takes it back. The field has the focus.
+  function put(area, from, to, text) {
+    area.setSelectionRange(from, to);
+    if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) { area.setRangeText(text, from, to, 'end'); changed(tab); }
+  }
+
+  // Checkboxes while typing: "[] " makes one, Enter goes on with the next, Enter
+  // or Backspace on an empty one ends the list.
+  const important = pages.important.area;
+  important.addEventListener('beforeinput', (e) => {
+    const text = important.value, from = important.selectionStart, to = important.selectionEnd;
+    if (e.isComposing || important.readOnly) return;
+    const start = text.lastIndexOf('\n', from - 1) + 1, head = text.slice(start, from);
+    let end = text.indexOf('\n', to);
+    if (end < 0) end = text.length;
+    if (e.inputType === 'insertText' && e.data === ' ') {
+      const box = Boxes.space(head);
+      if (box) { e.preventDefault(); put(important, start, to, box); }
+    } else if (e.inputType === 'insertLineBreak') {
+      const next = Boxes.enter(head, text.slice(to, end));
+      if (next === null) return;
+      e.preventDefault();
+      if (next) put(important, from, to, next); else put(important, start, end, '');
+    } else if (e.inputType === 'deleteContentBackward' && from === to && /^[ \t]*[☐☑] $/.test(head)) {
+      e.preventDefault();
+      put(important, from - 2, from, '');
+    }
+  });
+  important.addEventListener('paste', (e) => {
+    const from = important.selectionStart, start = important.value.lastIndexOf('\n', from - 1) + 1, head = important.value.slice(start, from);
+    const pasted = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+    // Its first line counts only where a line starts.
+    const text = head.trim() ? Boxes.fromFile('.' + pasted).slice(1) : Boxes.fromFile(pasted);
+    if (text === pasted || important.readOnly) return; // no boxes in it: as always
+    e.preventDefault();
+    put(important, from, important.selectionEnd, text);
+  });
+
+  // What can be clicked lies under the field, right where it is seen.
+  const under = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest('.mirror') && (el.localName === 'b' || el.className === 'box'));
+  for (const name of TABS) {
+    const { mirror, area } = pages[name];
+    area.addEventListener('mousemove', (e) => area.classList.toggle('over', !e.buttons && !!under(e)));
+    area.addEventListener('mousedown', (e) => {
+      const el = e.button === 0 && under(e);
+      if (!el) return;
+      e.preventDefault(); // the cursor stays where it was
+      if (document.activeElement !== area) area.focus();
+      if (el.localName === 'b') { send('copy', el.textContent); say('Copied'); return; }
+      if (area.readOnly) return;
+      // The nth box is the nth line that has one.
+      let nth = [...mirror.querySelectorAll('.box')].indexOf(el), at = 0;
+      for (const line of area.value.split('\n')) {
+        const box = Boxes.find(line);
+        if (box && nth-- === 0) {
+          const { selectionStart: a, selectionEnd: b } = area, top = pages[name].el.scrollTop;
+          put(area, at + box.at, at + box.at + 1, box.on ? Boxes.OFF : Boxes.ON);
+          area.setSelectionRange(a, b);
+          pages[name].el.scrollTop = top;
+          return;
+        }
+        at += line.length + 1;
+      }
+    });
+  }
+
+  // Copied text, from the hotkey while the note is open. Whatever the user is
+  // doing here goes on: same cursor, same place, same tab.
+  on('add', (more) => {
+    const { area, unreadable, el } = pages.rough;
+    if (unreadable) { send('added', false); return; }
+    const { selectionStart: a, selectionEnd: b, value } = area, top = el.scrollTop;
+    const text = (value && !value.endsWith('\n') ? '\n' : '') + more;
+    if (tab === 'rough' && document.activeElement === area) put(area, value.length, value.length, text);
+    else { area.setRangeText(text, value.length, value.length); changed('rough'); }
+    area.setSelectionRange(a, b);
+    el.scrollTop = top;
+    send('added', area.value === value + text);
+  });
 
   // As if typed, so Ctrl+Z in the field still works.
   function replace(name, text) {
@@ -99,13 +221,18 @@
 
   // ---- Clear, twice, and Undo
 
-  let sure = 0, saving = true;
+  let sure = 0, saving = true, said = 0;
+  function say(text) { // for a moment
+    clearTimeout(said);
+    $('status').textContent = text;
+    said = setTimeout(() => { said = 0; buttons(); }, 1200);
+  }
   function calm() { clearTimeout(sure); sure = 0; $('clear').classList.remove('sure'); $('clear').textContent = 'Clear'; }
   function buttons() {
     const p = pages[tab];
-    $('clear').hidden = p.unreadable || !p.area.value;
-    $('undo').hidden = !p.undo;
-    $('status').textContent = p.unreadable ? 'This file can’t be read' : saving ? '' : 'Not saved yet';
+    $('clear').hidden = tab !== 'rough' || p.unreadable || !p.area.value;
+    $('undo').hidden = tab !== 'rough' || !p.undo;
+    if (!said) $('status').textContent = p.unreadable ? 'This file can’t be read' : saving ? '' : 'Not saved yet';
   }
   $('clear').addEventListener('click', () => {
     if (sure) { calm(); send('clear', tab); return; }
@@ -170,7 +297,8 @@
     lost(false);
     saving = d.saved;
     for (const t of TABS) {
-      const p = pages[t], { text, undo, unreadable } = d.notes[t];
+      const p = pages[t], { undo, unreadable } = d.notes[t];
+      const text = t === 'important' ? Boxes.fromFile(d.notes[t].text) : d.notes[t].text;
       p.undo = undo;
       p.unreadable = p.area.readOnly = unreadable;
       if (p.area.value !== text) p.area.value = text;
