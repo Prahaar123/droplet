@@ -11,15 +11,32 @@ const TABS = ['rough', 'important'];
 const SAVE_MS = 400;   // after the first change, so long typing is saved on the way too
 const RETRY_MS = 2000; // the file is locked, or the disk is full
 
-// Written beside it, to the disk, and moved over it: never half a file.
+// Written beside it and moved over it: never half a file. Takes about 2 ms, so the
+// note can be saved before it closes. Getting it from Windows' cache onto the disk
+// can take 100, which is felt, so that follows in the background (toDisk).
+const flushing = new Set();
+const waiting = new Map(); // file -> timer
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const fd = fs.openSync(file + '.new', 'w');
-  try {
-    fs.writeFileSync(fd, text);
-    fs.fsyncSync(fd);
-  } finally { fs.closeSync(fd); }
-  fs.renameSync(file + '.new', file);
+  fs.writeFileSync(file + '.new', text);
+  try { fs.renameSync(file + '.new', file); } catch (e) {
+    // Windows doesn't replace a file that is being flushed. The whole text is in
+    // ".new" by now, so writing over it is safe too.
+    if (!flushing.has(file)) throw e;
+    fs.writeFileSync(file, text);
+    fs.unlinkSync(file + '.new');
+  }
+  clearTimeout(waiting.get(file));
+  const t = setTimeout(() => { waiting.delete(file); toDisk(file); }, 1000);
+  if (t.unref) t.unref();
+  waiting.set(file, t);
+}
+
+function toDisk(file, done = () => {}) {
+  if (flushing.has(file)) { done(); return; }
+  flushing.add(file);
+  const end = () => { flushing.delete(file); done(); };
+  fs.open(file, 'r+', (e, fd) => (e ? end() : fs.fsync(fd, () => fs.close(fd, end))));
 }
 
 // null: there is none. Throws for what is not UTF-8, or it would be saved broken.
@@ -157,4 +174,4 @@ class Place {
   }
 }
 
-module.exports = { Notes, Place, TABS };
+module.exports = { Notes, Place, TABS, toDisk };

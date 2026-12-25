@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Notes, Place } = require('../note/files');
+const { Notes, Place, toDisk } = require('../note/files');
 
 let dir, logged;
 const { error } = console;
@@ -43,6 +43,20 @@ test('Clear keeps the text, and Undo brings it back after a restart', () => {
   assert.ok(n.undo('rough'));
   assert.strictEqual(on('rough.txt'), 'one\ntwo\nnew', 'what was typed since stays');
   assert.ok(!n.view('rough').undo && !n.undo('rough'));
+});
+
+test('saving is quick, and works while Windows is still flushing the last one', async () => {
+  const n = fresh();
+  n.set('rough', 'first'); n.flush();
+  for (let i = 0; i < 20; i++) {
+    const done = new Promise((r) => { toDisk(path.join(dir, 'rough.txt'), r); });
+    if (i % 2) await new Promise((r) => { setImmediate(r); }); // the file is open now
+    n.set('rough', `text ${i}`);
+    assert.ok(n.flush());
+    assert.strictEqual(on('rough.txt'), `text ${i}`);
+    await done;
+  }
+  assert.deepStrictEqual(fs.readdirSync(dir), ['rough.txt']);
 });
 
 test('clearing an empty note does not throw away what Undo has', () => {
