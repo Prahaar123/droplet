@@ -22,7 +22,8 @@ class Win extends EventEmitter {
   isDestroyed() { return !!this.dead; } destroy() { this.dead = true; }
   setIgnoreMouseEvents(v) { this.ignore = v; } setShape(r) { this.shape = r; }
   getBounds() { return this.b; } setBounds(b) { this.b = b; }
-  setAlwaysOnTop() {} setContentProtection() {} loadFile() {} showInactive() {} show() {} hide() {} focus() {} moveTop() {} isVisible() { return true; }
+  setAlwaysOnTop() {} setContentProtection() {} loadFile() {} focus() {} moveTop() {}
+  showInactive() { this.seen = true; } show() { throw new Error('takes the keyboard before the helper has looked'); } hide() { this.seen = false; } isVisible() { return !!this.seen; }
   // What Windows would do with a press here, in pixels from this window's corner.
   takes(x, y) { return !this.dead && !this.ignore && this.shape.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height); }
 }
@@ -41,7 +42,8 @@ function setup(t) {
   ipcMain.removeAllListeners(); screen.removeAllListeners();
   const world = { settings: { noteDrag: true, noteHidden: true }, busy: false, full: new Set(), pos: { x: 900, y: 500 } };
   const wins = {};
-  const n = new Dragnote({ dir: path.join(os.tmpdir(), 'no-such-dragnote'), settings: () => world.settings, open: (url, name) => { if (n.options(name, url)) n.created(new Win(), name); }, look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
+  const keys = []; // what is asked of the helper about the keyboard
+  const n = new Dragnote({ windowId: () => '7', takeKeyboard: () => keys.push('take'), returnKeyboard: () => keys.push('return'), dir: path.join(os.tmpdir(), 'no-such-dragnote'), settings: () => world.settings, open: (url, name) => { if (n.options(name, url)) n.created(new Win(), name); }, look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
   n.start();
   n.stage.onSend = (name, d) => {
     if (name === 'note-corners') for (const id of d) { wins[id] = new Win(); n.stage.webContents.emit('did-create-window', wins[id], { frameName: `corner-${id}` }); }
@@ -52,7 +54,9 @@ function setup(t) {
   const at = (x, y) => { world.pos = { x, y }; const w = x < 1920 ? wins[1] : wins[2], dx = x < 1920 ? x : x - 1920; const hit = w.takes(dx, y); if (hit && bulge.touches(dx, y)) say('arm', x < 1920 ? 1 : 2); return hit; };
   say('stage-ready');
   tick();
-  return { n, wins, world, say, tick, at };
+  const noteSays = (name, d) => ipcMain.emit('note', { sender: n.note.webContents }, name, d);
+  const told = () => n.note.sent.map(([name, d]) => (name === 'note-keyboard' ? `keyboard ${d}` : name.slice(5)));
+  return { n, wins, world, say, tick, at, keys, noteSays, told };
 }
 const DIAGONAL = (r) => [r * Math.SQRT1_2, r * Math.SQRT1_2];
 
@@ -166,4 +170,65 @@ test('only its two pages can be opened, and only under their names', (t) => {
   const url = (f) => pathToFileURL(path.join(__dirname, '..', 'note', f)).href;
   assert.ok(n.options('dragnote-stage', url('stage.html')) && n.options('dragnote-note', url('note.html')));
   for (const a of [['dragnote-note', url('stage.html')], ['x', url('note.html')], ['dragnote-note', 'https://example.com/'], ['constructor', undefined]]) assert.strictEqual(n.options(...a), null, a[0]);
+});
+
+// ---- the keyboard
+
+const soon = async () => { for (let i = 0; i < 8; i++) await null; };
+async function opened(t, how = 'drop') {
+  const s = setup(t);
+  s.noteSays('note-ready');
+  if (how === 'drop') { s.at(0, 0); s.say('press'); s.say('drop', { x: 500, y: 300 }); } else s.n.toggle();
+  await soon();
+  return s;
+}
+
+for (const how of ['drop', 'hotkey']) {
+  test(`${how}: the note takes the keyboard before the drop has spread, once its text is there`, async (t) => {
+    const { n, keys, noteSays, told, say } = await opened(t, how);
+    assert.ok(n.note && told().includes('load') && !told().includes('show'));
+    assert.deepStrictEqual(keys, [], 'not before the text: a key would be lost under it');
+    noteSays('loaded'); await soon();
+    assert.deepStrictEqual(keys, ['take']);
+    assert.ok(n.note.isVisible() && !told().includes('show'), 'and nothing is to be seen yet');
+    say('reveal'); await soon();
+    assert.ok(told().includes('show'));
+  });
+}
+
+test('it says so when Windows refuses, or nobody answers, and takes it back when it works', async (t) => {
+  const { n, noteSays, told } = await opened(t);
+  noteSays('loaded'); await soon();
+  n.keyboard('8', true);
+  t.mock.timers.tick(700);
+  assert.strictEqual(told().at(-1), 'keyboard false', 'another window is no answer');
+  n.keyboard('7', true);
+  assert.strictEqual(told().at(-1), 'keyboard true');
+  n.keyboard('7', false);
+  assert.strictEqual(told().at(-1), 'keyboard false');
+});
+
+test('a click, a short drag and Esc never touch the keyboard', async (t) => {
+  const { n, at, say, keys } = setup(t);
+  for (const end of ['click', 'cancel']) { at(0, 0); say('press'); say(end); say('idle'); await soon(); }
+  assert.deepStrictEqual(keys, []);
+  assert.ok(!n.note.isVisible());
+});
+
+test('closing gives it back: at once with Esc, after the click has landed otherwise', async (t) => {
+  for (const clicked of [false, true]) {
+    const { n, keys, noteSays, say } = await opened(t);
+    noteSays('loaded'); await soon(); say('reveal'); await soon(); say('spread'); noteSays('painted'); say('idle');
+    assert.strictEqual(n.state, 'open');
+    if (clicked) n.clicked({ x: 1800, y: 1000 }); else noteSays('close');
+    assert.deepStrictEqual(keys, clicked ? ['take'] : ['take', 'return']);
+    say('held');
+    assert.deepStrictEqual(keys, ['take', 'return']);
+    t.mock.timers.reset();
+  }
+});
+
+test('the note is ready from the start, so the hotkey does not wait for it', (t) => {
+  const { n } = setup(t);
+  assert.ok(n.note && !n.note.isVisible());
 });

@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('cc', {
   close: () => ipcRenderer.send('close'),
   hold: (on) => ipcRenderer.send('hold', !!on),
   panelRect: (r) => ipcRenderer.send('panel-rect', r),
-  pin: (on) => ipcRenderer.send('pin', !!on),
+  pin: (on, typing) => ipcRenderer.send('pin', !!on, !!typing),
   run: (key) => ipcRenderer.send('run', key),
   awake: (on) => ipcRenderer.send('awake', !!on),
   settings: () => ipcRenderer.send('settings'),

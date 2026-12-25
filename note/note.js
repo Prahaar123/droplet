@@ -142,6 +142,15 @@
   for (const el of document.querySelectorAll('.edge')) handle(el, el.dataset.edge);
   on('moved', (b) => { if (glass.info) { glass.info.window = b; glass._blur(); } });
 
+  // ---- the keyboard
+
+  function lost(yes) {
+    $('lost').hidden = !yes;
+    note.classList.toggle('lost', yes);
+    fitResults(pages[tab].mirror);
+  }
+  $('lost').addEventListener('click', () => { pages[tab].area.focus(); send('keyboard'); });
+
   // ---- from main
 
   on('look', (l) => {
@@ -152,21 +161,27 @@
     glass.setConfig({ dark: l.dark, glass: l.glass, transparency: l.transparency });
   });
   on('capture', (info) => glass.start(info));
-  on('show', (d) => {
+  // Before the note is seen: from the answer on, keys can come.
+  on('load', (d) => {
     own = false;
     draw();
     note.classList.remove('hiding');
-    note.classList.add('shown');
     pin(false);
+    lost(false);
     saving = d.saved;
     for (const t of TABS) {
       const p = pages[t], { text, undo, unreadable } = d.notes[t];
       p.undo = undo;
       p.unreadable = p.area.readOnly = unreadable;
-      if (p.area.value !== text) { p.area.value = text; p.area.setSelectionRange(text.length, text.length); }
+      if (p.area.value !== text) p.area.value = text;
+      p.area.setSelectionRange(text.length, text.length); // write on at the end
     }
     show(d.tab);
+    for (const t of TABS) pages[t].el.scrollTop = pages[t].el.scrollHeight;
+    send('loaded');
   });
+  on('show', () => note.classList.add('shown'));
+  on('keyboard', (yes) => lost(!yes));
   on('own', () => {
     own = true;
     draw();

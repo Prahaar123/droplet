@@ -4,10 +4,12 @@
 // while the drop moves; clicks always go through it. Each screen has a corner
 // window, invisible, that takes the mouse: 6 px, or all of the bulge once the
 // cursor has touched those (bulge.js). It takes it all the time, never only when
-// the cursor is seen coming, so no press is too fast for it. The note is a window of its own, made
-// when a drag starts and gone a while after it closes. `host` is what main gives:
+// the cursor is seen coming, so no press is too fast for it. The note is a window of its own, kept
+// hidden and ready while it is closed. `host` is what main gives:
 //   host.look()               colours and glass
 //   host.capture(win, d)      sends win the screen's picture, with Glass on
+//   host.takeKeyboard(win), host.returnKeyboard(win), host.windowId(win)
+//                             the answer comes to keyboard()
 //   host.busy()               the Control Center is open: the corner is off
 //   host.askFull({ x, y })    asks the helper whether a fullscreen app is there
 //   host.changed()            the note opened or closed
@@ -26,9 +28,9 @@ const { Notes, Place, TABS } = require('./files');
 const ASK_MS = 500;       // how often to ask about fullscreen: known before the cursor comes
 const GRACE_MS = 150;     // the bulge stays armed this long after the cursor left it
 const STUCK_MS = 1500;    // a page that doesn't answer never leaves a big window behind
-const NOTE_LIVES_MS = 30000; // the closed note's window, for a quick second look
+const ANSWER_MS = 600;    // no word from the helper about the keyboard by then: assume the worst
 const FADE_MS = 80;
-const FROM_NOTE = new Set(['note-ready', 'painted', 'close', 'text', 'tab', 'clear', 'undo', 'pin', 'grab']);
+const FROM_NOTE = new Set(['note-ready', 'loaded', 'keyboard', 'painted', 'close', 'text', 'tab', 'clear', 'undo', 'pin', 'grab']);
 const GRABS = ['move', 'right', 'bottom', 'both'];
 const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
 
@@ -89,7 +91,7 @@ class Dragnote {
     for (const e of DISPLAY_EVENTS) screen.removeListener(e, this.rebuild);
     this._dropCorners();
     this._esc(false);
-    for (const t of [this.stuck, this.noteTimer, this.hideTimer]) clearTimeout(t);
+    for (const t of [this.stuck, this.answer, this.hideTimer]) clearTimeout(t);
     for (const w of [this.stage, this.note]) if (w && !w.isDestroyed()) w.destroy();
     this.stage = this.note = this.noteReady = null;
     this.stageReady = false;
@@ -151,7 +153,6 @@ class Dragnote {
   }
 
   _createNote() {
-    clearTimeout(this.noteTimer);
     if (this.noteReady && (!this.note || !this.note.isDestroyed())) return; // there, or on its way
     this.note = null;
     this.noteReady = new Promise((done) => { this._noteDrawn = done; });
@@ -343,6 +344,9 @@ class Dragnote {
         this._send(this.stage, 'look', this._look());
         this.stage.showInactive();
         this._corners();
+        // Ready and hidden from the start (1 to 2 MB): made when the hotkey is pressed,
+        // it would come 30 to 60 ms late, and those keys would go to the other app.
+        this._createNote();
         return undefined;
       case 'note-ready':
         this._send(this.note, 'look', this._look());
@@ -378,11 +382,17 @@ class Dragnote {
       case 'held': // the big window draws the note: its own one fades out
         if (this.state !== 'closing') return undefined;
         this._send(this.note, 'hide');
+        // That app has it by now. A click on something that takes no keyboard: back to the one before.
+        if (!this.returned) this.host.returnKeyboard(this.note);
         this._send(this.stage, 'close');
         this.hideTimer = setTimeout(() => this._hideNote(), FADE_MS);
         return undefined;
       case 'idle': return this._idle();
       case 'close': return this.close();
+      case 'loaded': if (this.loaded) this.loaded(); return undefined;
+      case 'keyboard': // the user asks for it again
+        if (this.isOpen) this._keyboard();
+        return undefined;
       case 'text': return data ? this.notes.set(data.tab, data.text) : undefined;
       case 'tab':
         if (TABS.includes(data)) { this.place.tab = data; this.place.save(); }
@@ -420,10 +430,7 @@ class Dragnote {
     this.level = 0;
     const open = this.state === 'opening' && this.note && !this.note.isDestroyed() && this.note.isVisible();
     this.state = open ? 'open' : 'closed';
-    if (!open) {
-      clearTimeout(this.noteTimer);
-      this.noteTimer = setTimeout(() => { if (this.state === 'closed' && this.note && !this.note.isDestroyed()) this.note.destroy(); }, NOTE_LIVES_MS);
-    }
+    if (!open) this._createNote(); // only if it is gone (Alt+F4)
     this._gates();
     this.host.changed();
     if (open && this.closeNext) this.close();
@@ -450,20 +457,47 @@ class Dragnote {
     this._send(this.stage, 'spread', { ...rect, x: rect.x - b.x, y: rect.y - b.y });
     this._watchdog();
     this.host.changed();
+    this.entered = this._enter();
+  }
+
+  // The note takes the keyboard now, still unseen, so that nothing typed while the
+  // drop spreads goes to the other app. First its text: keys come after it.
+  async _enter() {
+    await this.noteReady;
+    if (this.state !== 'opening' || !this.note || this.note.isDestroyed()) return false;
+    this._bounds(this.note, place.around(this.rect));
+    this._send(this.note, 'look', this._look());
+    const loaded = new Promise((done) => { this.loaded = done; });
+    this._send(this.note, 'load', { tab: this.place.tab, notes: this.notes.load(), saved: !this.notes.failed });
+    await loaded;
+    if (this.state !== 'opening' || !this.note || this.note.isDestroyed()) return false;
+    this.note.showInactive(); // the helper brings it forward: it has to see what was there before
+    this.note.moveTop();
+    this._keyboard();
+    this.shownOn = this.display.id;
+    this._capture(this.note, this.display);
+    return true;
+  }
+
+  _keyboard() {
+    this.host.takeKeyboard(this.note);
+    clearTimeout(this.answer);
+    this.answer = setTimeout(() => {
+      if (!this.note || this.note.isDestroyed()) return;
+      this._send(this.note, 'keyboard', false);
+      this.note.focus(); // all that is left without the helper
+    }, ANSWER_MS);
+  }
+
+  // The helper's answer, and again when the user brings the note forward.
+  keyboard(id, ok) {
+    if (!this.isOpen || !this.note || this.note.isDestroyed() || id !== this.host.windowId(this.note)) return;
+    clearTimeout(this.answer);
+    this._send(this.note, 'keyboard', ok);
   }
 
   async _reveal() {
-    if (this.state !== 'opening') return;
-    await this.noteReady;
-    if (this.state !== 'opening' || !this.note || this.note.isDestroyed()) return;
-    this._bounds(this.note, place.around(this.rect));
-    this._send(this.note, 'look', this._look());
-    this.note.show();
-    this.note.focus();
-    this.note.moveTop();
-    this._send(this.note, 'show', { tab: this.place.tab, notes: this.notes.load(), saved: !this.notes.failed });
-    this.shownOn = this.display.id;
-    this._capture(this.note, this.display);
+    if (await this.entered && this.state === 'opening') this._send(this.note, 'show');
   }
 
   toggle() {
@@ -484,15 +518,19 @@ class Dragnote {
   clicked(p) {
     if (!this.isOpen || this.pinned) return;
     const r = this.rect;
-    if (p.x < r.x || p.x >= r.x + r.w || p.y < r.y || p.y >= r.y + r.h) this.close();
+    if (p.x < r.x || p.x >= r.x + r.w || p.y < r.y || p.y >= r.y + r.h) this.close(true);
   }
 
-  close() {
+  // `clicked`: by a click elsewhere, which may still be bringing that app forward.
+  close(clicked = false) {
     if (this.isOpen) this.save();
     if (this.state === 'opening') { this.closeNext = true; return; } // it is there in a moment
     if (this.state !== 'open') return;
     this.state = 'closing';
     this.grab = null;
+    clearTimeout(this.answer);
+    this.returned = !clicked;
+    if (!clicked) this.host.returnKeyboard(this.note); // at once, for what is typed next
     this.display = screen.getDisplayMatching({ x: this.rect.x, y: this.rect.y, width: this.rect.w, height: this.rect.h });
     this._grow();
     const b = this.display.bounds;

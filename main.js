@@ -10,7 +10,7 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { Helper } = require('./helper');
+const { Helper, fromPage } = require('./helper');
 const edition = require('./edition');
 const link = require('./link');
 const island = require('./island');
@@ -236,6 +236,12 @@ function watchMouse() {
   helper.send(`mouse ${state === 'open' || state === 'opening' || note.isOpen ? 1 : 0}`);
 }
 
+// The keyboard for a window of ours, and back. The helper does it and says
+// whether it worked: win.focus() can be refused, and isFocused() doesn't know.
+const windowId = (w) => String(w.getNativeWindowHandle().readBigUInt64LE(0));
+const takeKeyboard = (w) => helper.send(`focus ${windowId(w)}`);
+const returnKeyboard = (w) => helper.send(`unfocus ${windowId(w)}`);
+
 function open(how) {
   if (!win || note.pulling || state === 'open' || state === 'opening') return;
   afterClose = null;
@@ -263,12 +269,15 @@ function show(how, d) {
   helper.send('refresh');
 }
 
-function close() {
+// `clicked`: by a click elsewhere, which may still be bringing that app forward.
+function close(clicked = false) {
   settingsWin.hide();
   if (state === 'closed' || state === 'closing') return;
   state = 'closing';
   zoneArmed = false;
   setMouse(false);
+  // Back to the app before, unless another one has the keyboard already.
+  if (clicked) setTimeout(() => returnKeyboard(win), 60); else returnKeyboard(win);
   watchMouse();
   helper.send('watch 0');
   send('close');
@@ -295,7 +304,7 @@ function clicked() {
   if ((state !== 'open' && state !== 'opening') || held || !panelRect || settingsWin.visible) return;
   if (inside(screen.getCursorScreenPoint())) return;
   clickedAway = Date.now();
-  close();
+  close(true);
 }
 
 function toggle(how) {
@@ -497,6 +506,9 @@ note = new Dragnote({
   busy: () => state !== 'closed',
   askFull: (p) => helper.send(`full ${p.x} ${p.y}`),
   changed: () => { if (helper) watchMouse(); },
+  windowId,
+  takeKeyboard,
+  returnKeyboard,
 });
 
 // Only the settings. The panel stays as it is until a change is worth seeing (apply).
@@ -533,6 +545,7 @@ function startHelper() {
   helper.on('message', (msg) => {
     switch (msg.type) {
       case 'down': note.clicked(screen.getCursorScreenPoint()); return clicked();
+      case 'focus': return note.keyboard(msg.window, msg.ok === true);
       case 'full': return note.fullscreen(msg);
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
@@ -556,15 +569,18 @@ function startHelper() {
 // ---- page -> main ----------------------------------------------------------
 
 ipcMain.on('cmd', (_e, cmd) => {
-  if (typeof cmd === 'string' && cmd.length < 200) helper.send(cmd);
+  if (typeof cmd === 'string' && cmd.length < 200 && fromPage(cmd)) helper.send(cmd);
 });
 
 ipcMain.on('opened', () => { if (state === 'opening') state = 'open'; });
 ipcMain.on('closed', () => { if (state === 'closing') hidden(); });
 ipcMain.on('close', () => close());
 ipcMain.on('hold', (_e, on) => { held = !!on; });
-ipcMain.on('pin', (_e, on) => {
+ipcMain.on('pin', (_e, on, typing) => {
   pinned = !!on;
+  // A password goes to this field, never to another app. Not when the user is
+  // elsewhere by now: then a wrong password must not pull them back.
+  if (on && typing && inside(screen.getCursorScreenPoint())) takeKeyboard(win);
   // Done typing with the cursor elsewhere: stay, so the result can be seen.
   if (!on && !inside(screen.getCursorScreenPoint())) entered = false;
 });

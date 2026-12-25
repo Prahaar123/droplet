@@ -403,10 +403,11 @@
   }
 
   // Main must not close the panel under someone who is typing or answering.
-  let pinned = false;
+  let pinned = '';
   function pin() {
-    const on = !!S.bt.ask || !!(document.activeElement && document.activeElement.matches('.pw input'));
-    if (on !== pinned) { pinned = on; cc.pin(on); }
+    const typing = !!(document.activeElement && document.activeElement.matches('.pw input'));
+    const now = typing ? 'typing' : S.bt.ask ? 'asked' : '';
+    if (now !== pinned) { pinned = now; cc.pin(!!now, typing); }
   }
   document.addEventListener('focusin', pin);
   document.addEventListener('focusout', () => setTimeout(pin));

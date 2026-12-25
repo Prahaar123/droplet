@@ -35,6 +35,10 @@ header { flex: none; position: relative; height: 66px; padding: 24px 16px 0; dis
 .round svg { width: 16px; height: 16px; fill: currentColor; }
 .round[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 
+/* Windows did not give the note the keyboard: said where the eyes are, and no cursor. */
+#lost { flex: none; margin: 10px 16px 2px; padding: 9px 14px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-align: left; }
+#note.lost textarea { caret-color: transparent; }
+
 /* The text field and, behind it, the same text unseen with the results in it.
    Both wrap alike, so a result sits right after its "=". */
 .page { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 6px 0 16px; padding-right: 6px; display: grid; align-content: stretch; scrollbar-gutter: stable; }
