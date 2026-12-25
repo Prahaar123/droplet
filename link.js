@@ -25,6 +25,15 @@ function fromArgs(argv) {
   return url === undefined ? undefined : parse(url);
 }
 
+// GitHub edition, at every start: puts the installer's registration back if it is
+// gone. Removing the Store edition takes it along. Only when nothing opens the
+// link: the Store edition or another copy that has it keeps it. A registration
+// whose program no longer exists counts as nothing. The uninstaller removes it.
+function restore(app, exe = process.execPath) {
+  if (!app.isPackaged || app.getApplicationNameForProtocol(`${SCHEME}://`)) return false;
+  return app.setAsDefaultProtocolClient(SCHEME, exe, ['--']); // "<exe>" -- "%1"
+}
+
 // Where a window of w x h goes for a top left corner of x, y. The top edge stays
 // there: what does not fit below it makes the window shorter (the page scrolls),
 // `margin` above the end of the work area. Only when next to nothing would be
@@ -47,4 +56,4 @@ function stepAside(area, panel, other, gap = 12) {
   return (roomLeft >= 0 && (roomLeft >= roomRight || roomRight < 0) ? left : right) - panel.x;
 }
 
-module.exports = { SCHEME, parse, fromArgs, placeAt, stepAside };
+module.exports = { SCHEME, parse, fromArgs, restore, placeAt, stepAside };

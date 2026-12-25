@@ -18,7 +18,7 @@ It runs as you, without administrator rights.
 | Wi-Fi | Windows' Native Wifi API: list, join, leave and forget networks, for your account. A password goes to the helper over its standard input and to Windows in memory: never on a command line, in a file, a log or an error message |
 | Bluetooth | Windows' own APIs to find, pair, connect and remove devices. It searches only when you press the button |
 | Sound, brightness, power mode, hotspot, radios | Read while the panel is open, changed when you use the control |
-| Registry (GitHub edition) | Reads and writes Windows' theme values and its Night light record. Its own `Run` value with *Start with Windows* on. The installer registers the `prahaar-droplet` link. All for the current user |
+| Registry (GitHub edition) | Reads and writes Windows' theme values and its Night light record. Its own `Run` value with *Start with Windows* on. The installer registers the `prahaar-droplet` link; at a start droplet registers it again if nothing opens it any more. Uninstalling removes it. All for the current user |
 | Screen content | Only with the *Glass* background: the area behind the open panel, in memory |
 | Keyboard | One hotkey. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
 | Files | `%APPDATA%\droplet`: settings, and in the GitHub edition when it last looked for an update. The Store edition keeps its settings in its package folder, unless `%APPDATA%\droplet` was already there |

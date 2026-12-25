@@ -570,6 +570,7 @@ app.whenReady().then(() => {
   screen.on('display-metrics-changed', () => helper.send('taskbar'));
   setInterval(tick, TICK_MS);
   if (!STORE) {
+    link.restore(app);
     updates = new update.Updates({ dir: app.getPath('userData'), version: require('./package.json').version, fetch: net.fetch.bind(net) });
     setTimeout(checkUpdates, 60 * 1000);
     setInterval(checkUpdates, 60 * 60 * 1000);

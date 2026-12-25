@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { parse, fromArgs, placeAt, stepAside } = require('../link');
+const fs = require('fs');
+const path = require('path');
+const { SCHEME, parse, fromArgs, restore, placeAt, stepAside } = require('../link');
 
 test('the two links', () => {
   assert.deepStrictEqual(parse('prahaar-droplet://open'), { what: 'open' });
@@ -23,6 +25,36 @@ test('a bad link is not the same as no link', () => {
   assert.strictEqual(fromArgs(['droplet.exe', '--open']), undefined);
   assert.strictEqual(fromArgs(['droplet.exe', '--', 'prahaar-droplet://quit']), null);
   assert.deepStrictEqual(fromArgs(['droplet.exe', '--', 'prahaar-droplet://open/']), { what: 'open' });
+});
+
+// Electron's app, as far as restore() uses it. `handler`: what opens the link now.
+function fakeApp(handler, isPackaged = true) {
+  const calls = [];
+  return { calls, isPackaged,
+    getApplicationNameForProtocol: (url) => { assert.strictEqual(url, 'prahaar-droplet://'); return handler; },
+    setAsDefaultProtocolClient: (...args) => { calls.push(args); return true; } };
+}
+
+test('a missing link is registered again, as the installer does it', () => {
+  const app = fakeApp('');
+  assert.strictEqual(restore(app, 'C:\\droplet.exe'), true);
+  assert.deepStrictEqual(app.calls, [[SCHEME, 'C:\\droplet.exe', ['--']]]);
+});
+
+test('a link that something opens is left alone, and a development copy never takes it', () => {
+  for (const app of [fakeApp('droplet by prahaar'), fakeApp('Another program'), fakeApp('', false)]) {
+    assert.strictEqual(restore(app, 'C:\\droplet.exe'), false);
+    assert.deepStrictEqual(app.calls, []);
+  }
+});
+
+test('only the GitHub edition restores it, and its uninstaller removes all of it', () => {
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n/g, '\n');
+  const main = read('main.js');
+  assert.strictEqual(main.split('link.restore(').length, 2, 'called once');
+  assert.match(main, /if \(!STORE\) \{\n\s+link\.restore\(app\);/);
+  const uninstall = /!macro customUnInstall([\s\S]*?)!macroend/.exec(read('build', 'installer.nsh'))[1];
+  assert.ok(uninstall.includes(`DeleteRegKey HKCU "Software\\Classes\\${SCHEME}"`));
 });
 
 test('the top edge stays where it was asked; a window too tall for it gets shorter', () => {
