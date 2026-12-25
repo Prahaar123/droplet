@@ -28,6 +28,7 @@ module.exports = {
     runAfterFinish: true,
     createDesktopShortcut: false,
     createStartMenuShortcut: true,
+    deleteAppDataOnUninstall: false, // Dragnote's notes are in there: they are the user's
     shortcutName: 'droplet by prahaar',
     include: 'build/installer.nsh',
     artifactName: 'droplet-setup-${version}.${ext}',

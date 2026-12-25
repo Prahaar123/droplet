@@ -18,6 +18,11 @@ const DEFAULTS = {
   hotZone: null,       // null: on while the taskbar hides itself
   updates: true,       // GitHub edition: look for a new version once a day
   winA: false,
+  note: true,          // Dragnote
+  noteDrag: true,      // out of the top left corner
+  noteHotkey: true,
+  noteKeys: 'Ctrl+Alt+N',
+  noteHidden: true,    // from screenshots, recordings and screen shares
 };
 
 const CHOICES = {
@@ -44,7 +49,7 @@ function clean(raw, store = false) {
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(raw[k])) out[k] = raw[k];
   for (const k of SWITCHES) if (typeof raw[k] === 'boolean') out[k] = raw[k];
   if (Number.isFinite(raw.transparency)) out.transparency = Math.round(Math.min(100, Math.max(0, raw.transparency)));
-  if (goodKeys(raw.keys)) out.keys = raw.keys;
+  for (const k of ['keys', 'noteKeys']) if (goodKeys(raw[k])) out[k] = raw[k];
   if (Array.isArray(raw.buttons)) {
     // Always four different ones: gaps are filled with the first ones left.
     const known = raw.buttons.filter((b) => buttonKeys(store).includes(b));

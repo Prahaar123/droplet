@@ -34,6 +34,17 @@ test('every on/off setting can be switched, and only with true or false', () => 
   }
 });
 
+test('Dragnote: on and hidden from screen shares by default, its hotkey checked like the other', () => {
+  assert.deepStrictEqual(['note', 'noteDrag', 'noteHotkey', 'noteHidden', 'noteKeys'].map((k) => DEFAULTS[k]), [true, true, true, true, 'Ctrl+Alt+N']);
+  assert.strictEqual(clean({ noteKeys: 'Ctrl+N' }).noteKeys, 'Ctrl+Alt+N');
+  assert.strictEqual(clean({ noteKeys: 'Ctrl+Shift+N' }).noteKeys, 'Ctrl+Shift+N');
+});
+
+test('uninstalling leaves the notes', () => {
+  assert.strictEqual(require('../build/github').nsis.deleteAppDataOnUninstall, false);
+  assert.ok(!/APPDATA|RMDir/i.test(fs.readFileSync(path.join(__dirname, '..', 'build', 'installer.nsh'), 'utf8')));
+});
+
 test('transparency stays in range', () => {
   assert.deepStrictEqual([-5, 1e9, 33.4, NaN].map((t) => clean({ transparency: t }).transparency), [0, 100, 33, 70]);
 });
