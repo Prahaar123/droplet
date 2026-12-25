@@ -95,6 +95,18 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Privacy:** sample names only in code, tests and screenshots (Home_5G, Library_WiFi). The history was rewritten on 2026-12-25 to the owner's GitHub no-reply address. Commit only with that address.
 - Tests: `npm test`. A change to what droplet reads, stores or sends also has to change PRIVACY.md and SECURITY.md.
 
+## Dragnote (branch `dragnote`, started 2026-12-25)
+
+A notepad pulled out of the top left corner as a drop. **Part 1 is built:** the drag, the drop, an empty note, Ctrl+Alt+N. The owner tries the feel before Part 2: tabs Rough and Important, text files in `userData\notes`, autosave, Clear with Undo, maths, pin, move and resize, the settings section.
+
+- **Owner's decisions:** a click elsewhere always closes it unless pinned, saving first; an "Open notes folder" button; uninstalling the GitHub edition leaves the notes; PRIVACY.md says they are plain, unencrypted text; the Control Center off switch says that it turns off Dragnote too; a drag opens the note where it is let go, the hotkey where it last was.
+- **Two windows** (`note/index.js`): the stage has the drop, 64 x 64 px in the corner, as big as the screen only while the drop moves (one row less, or it counts as fullscreen). Same top left corner, so growing never shifts the picture. The note has its own window, made when a drag starts, destroyed 30 s after closing. They hand over while drawing the same shape. `pull.js` is the motion, a subclass of `Droplet`; the Control Center's own is pinned by a test.
+- **The press** never reaches the app below: the stage takes the mouse in 6 x 6 px and keeps it by pointer capture. No hook. It is not focusable, so a click or a short drag leaves the focus alone.
+- **Fullscreen:** asked from the helper (`full x y`) only while the cursor is within 150 px of the corner; until the answer the corner is off.
+- **Control Center at the top left:** its hot zone starts at 150 px and the bulge ends 40 px from the corner. The corner is off while its panel is open, its hot zone while a drop is dragged.
+- **Idle cost** (30 s, own profile): 158 MB private before, 187 MB after; CPU 0.9 and 1.2% of one core, which is within the noise.
+- **Not tested:** a real fullscreen app, more than one screen. To test without taking the mouse from the person at the PC, stub `screen.getCursorScreenPoint` and use `sendInputEvent`.
+
 ## Connection events, for island's peeks
 
 The helper reports `{"type":"event","kind":"wifi"|"bt","name","connected"}` when Wi-Fi or a Bluetooth device connects or disconnects (`Events` in `ccd.cs`). What is connected at the start is not reported. The owner wants them fast:

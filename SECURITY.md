@@ -19,8 +19,9 @@ It runs as you, without administrator rights.
 | Bluetooth | Windows' own APIs to find, pair, connect and remove devices. It searches only when you press the button |
 | Sound, brightness, power mode, hotspot, radios | Read while the panel is open, changed when you use the control |
 | Registry (GitHub edition) | Reads and writes Windows' theme values and its Night light record. Its own `Run` value with *Start with Windows* on. The installer registers the `prahaar-droplet` link; at a start droplet registers it again if nothing opens it any more. Uninstalling removes it. All for the current user |
-| Screen content | Only with the *Glass* background: the area behind the open panel, in memory |
-| Keyboard | One hotkey. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
+| Screen content | Only with the *Glass* background: the area behind the open panel, or Dragnote's drop and note, in memory |
+| Mouse | Dragnote's window takes the mouse in the 6 x 6 px of the top left corner, and nowhere else until a drag starts there. No mouse hook. Near the corner the helper looks at the size and frame of the window there, not its title or content, to see whether it is fullscreen |
+| Keyboard | Two hotkeys, one of them Dragnote's. Esc, only while a drop is being dragged. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
 | Files | `%APPDATA%\droplet`: settings, and in the GitHub edition when it last looked for an update. The Store edition keeps its settings in its package folder, unless `%APPDATA%\droplet` was already there |
 | Network (GitHub edition) | One HTTPS request a day at most to `api.github.com/repos/Prahaar123/droplet/releases/latest`, which can be turned off. Only the version number in the answer is used; the *Download* button opens a fixed address in your browser. The Store edition makes no requests |
 | Links | `prahaar-droplet://open` and `prahaar-droplet://settings?x=…&y=…` open a window. Any website can call them, so they do nothing else, and everything that is not exactly this is ignored |
@@ -33,7 +34,7 @@ It runs as you, without administrator rights.
 - The pages run with `contextIsolation` and `sandbox`, without `nodeIntegration`, and load only local files.
 - Whatever a page sends the helper has to match a fixed list of commands (`helper/index.js`). The names of networks and devices are shown as text, never as HTML.
 - The built app can't be used to run other code: Electron's `runAsNode`, `NODE_OPTIONS` and `--inspect` are off, and its code is loaded only from its own archive, whose integrity is checked.
-- The panel is left out of screenshots, recordings and screen shares.
+- The panel and Dragnote are left out of screenshots, recordings and screen shares.
 
 ## The installer is not signed
 
