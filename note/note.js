@@ -5,7 +5,7 @@
 
 (() => {
   const { on, send } = window.dragnote;
-  const { Maths, Boxes, Options } = window;
+  const { Maths, Boxes, Steps, Options } = window;
   const PAD = 44, RADIUS = 28; // as in place.js, note.css and stage.js
   const $ = (id) => document.getElementById(id);
   const TABS = ['rough', 'important'];
@@ -33,11 +33,31 @@
     area.spellcheck = false; // nothing of a note goes to a spelling service
     area.setAttribute('aria-label', name === 'rough' ? 'Rough note' : 'Important note');
     $('page-' + name).append(mirror, area);
-    pages[name] = { el: $('page-' + name), mirror, area, undo: false, unreadable: false };
-    area.addEventListener('input', () => changed(name));
+    pages[name] = { el: $('page-' + name), mirror, area, history: new Steps(), undo: false, unreadable: false };
+    area.addEventListener('input', (e) => changed(name, !e.isComposing));
+    area.addEventListener('compositionend', () => changed(name)); // a word from an input method is one step
+    area.addEventListener('beforeinput', (e) => {
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); back(name, e.inputType === 'historyRedo'); }
+    });
+    area.addEventListener('keydown', (e) => {
+      const key = e.key.toLowerCase();
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.isComposing || (key !== 'z' && key !== 'y')) return;
+      e.preventDefault();
+      back(name, key === 'y' || e.shiftKey);
+    });
   }
-  function changed(name) {
-    const text = pages[name].area.value;
+  // Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z.
+  function back(name, forward) {
+    const { area, history } = pages[name];
+    const to = !area.readOnly && (forward ? history.redo() : history.undo());
+    if (!to) return;
+    area.value = to.text;
+    area.setSelectionRange(to.cursor, to.cursor);
+    changed(name);
+  }
+  function changed(name, step = true) {
+    const { area, history } = pages[name], text = area.value;
+    if (step) history.record(text, area.selectionEnd, performance.now());
     send('text', { tab: name, text: name === 'important' ? Boxes.toFile(text) : text });
     calm();
     lines(name);
@@ -112,7 +132,7 @@
     mirror.replaceChildren(...parts, '\u200b');
   }
 
-  // Part of the text, as if typed: Ctrl+Z takes it back. The field has the focus.
+  // Part of the text, as if typed. The field has the focus.
   function put(area, from, to, text) {
     area.setSelectionRange(from, to);
     if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) { area.setRangeText(text, from, to, 'end'); changed(tab); }
@@ -192,14 +212,14 @@
     send('added', area.value === value + text);
   });
 
-  // As if typed, so Ctrl+Z in the field still works.
+  // As if typed, so Ctrl+Z takes it back.
   function replace(name, text) {
     const { area } = pages[name];
     if (area.value === text) return;
     area.focus();
     area.select();
     document.execCommand(text ? 'insertText' : 'delete', false, text);
-    if (area.value !== text) area.value = text;
+    if (area.value !== text) { area.value = text; changed(name); }
   }
 
   function show(name, focus = true) {
@@ -244,7 +264,7 @@
   // Main's answer: what the note says now.
   on('note', ({ tab: name, text, undo }) => {
     pages[name].undo = undo;
-    if (name === tab) replace(name, text); else pages[name].area.value = text;
+    if (name === tab) replace(name, text); else { pages[name].area.value = text; pages[name].history.load(text); }
     lines(name);
     buttons();
     if (name === tab) pages[name].area.focus();
@@ -302,6 +322,7 @@
       p.undo = undo;
       p.unreadable = p.area.readOnly = unreadable;
       if (p.area.value !== text) p.area.value = text;
+      p.history.load(text);
       p.area.setSelectionRange(text.length, text.length); // write on at the end
     }
     show(d.tab);
