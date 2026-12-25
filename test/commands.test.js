@@ -21,8 +21,8 @@ test('Dark mode and Night light do not exist in the Store edition, the startup t
   assert.ok(allowed('hotspot 1', true));
 });
 
-test('only main says which window gets the keyboard, never a page', () => {
-  for (const s of ['focus 1234567', 'unfocus 1234567']) assert.ok(allowed(s, false) && allowed(s, true) && !fromPage(s), s);
-  for (const s of ['focus', 'focus x', 'focus 1 2', 'focus -1', 'refocus 1']) assert.ok(!ok(s), s);
+test('only main says which window gets the keyboard, and reads the clipboard, never a page', () => {
+  for (const s of ['focus 1234567', 'unfocus 1234567', 'clip 7']) assert.ok(allowed(s, false) && allowed(s, true) && !fromPage(s), s);
+  for (const s of ['focus', 'focus x', 'focus 1 2', 'focus -1', 'refocus 1', 'clip', 'clip x']) assert.ok(!ok(s), s);
   assert.ok(fromPage('vol 0.5'));
 });

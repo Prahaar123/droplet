@@ -76,6 +76,8 @@ static class Program {
         else if (line.StartsWith("full ")) SafeRun(delegate () { Full.Answer(line); });
         // The keyboard can't wait for the audio either, nor this thread for another app.
         else if (line.StartsWith("focus ") || line.StartsWith("unfocus ")) { string l = line; Background(delegate () { Front.Do(l); }); }
+        // Save to Rough. Only now, for this one press, is the clipboard looked at.
+        else if (line.StartsWith("clip ")) { string id = line.Substring(5); Background(delegate () { Program.Write(Clip.Json(id)); }); }
         else queue.Add(line);
       }
       queue.CompleteAdding();
@@ -1690,6 +1692,71 @@ static class Taskbar {
   [StructLayout(LayoutKind.Sequential)]
   struct APPBARDATA { public int size; public IntPtr hwnd; public uint msg; public uint edge; public int l, t, r, b; public IntPtr param; }
   [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+}
+
+// The text that was copied last, for Dragnote's "Save to Rough". The clipboard stays
+// locked from the first question to the last, so nothing private can come in between.
+static class Clip {
+  const uint TEXT = 13; // CF_UNICODETEXT
+  const int LONG = 200000;
+  // What password managers and private browser windows put beside such a text. The
+  // first two only have to be there; the others say no with a 0.
+  static readonly string[] MARKS = { "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore" };
+  static readonly string[] ALLOWS = { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" };
+
+  public static string Json(string id) {
+    string text = null, state = "busy";
+    uint seq = 0;
+    for (int i = 0; i < 15; i++) {
+      if (!OpenClipboard(IntPtr.Zero)) { Thread.Sleep(20); continue; } // another app has it
+      try {
+        seq = GetClipboardSequenceNumber();
+        state = Private() ? "private" : !IsClipboardFormatAvailable(TEXT) ? "none" : (text = Text()) == null ? "none" : text.Length > LONG ? "long" : "text";
+      } finally { CloseClipboard(); }
+      break;
+    }
+    string b64 = state == "text" ? Convert.ToBase64String(Encoding.UTF8.GetBytes(text)) : "";
+    return "{\"type\":\"clip\",\"id\":\"" + id + "\",\"state\":\"" + state + "\",\"seq\":" + seq + ",\"text\":\"" + b64 + "\"}";
+  }
+
+  static bool Private() {
+    foreach (string m in MARKS) if (IsClipboardFormatAvailable(RegisterClipboardFormat(m))) return true;
+    foreach (string a in ALLOWS) {
+      uint f = RegisterClipboardFormat(a);
+      if (!IsClipboardFormatAvailable(f)) continue;
+      byte[] v = Bytes(f);
+      if (v == null || v.Length < 4 || BitConverter.ToInt32(v, 0) == 0) return true; // unreadable: better not
+    }
+    return false;
+  }
+
+  static string Text() {
+    byte[] b = Bytes(TEXT);
+    if (b == null) return null;
+    string s = Encoding.Unicode.GetString(b, 0, b.Length & ~1);
+    int end = s.IndexOf('\0');
+    return end < 0 ? s : s.Substring(0, end);
+  }
+
+  static byte[] Bytes(uint format) {
+    IntPtr h = GetClipboardData(format), p = h == IntPtr.Zero ? h : GlobalLock(h);
+    if (p == IntPtr.Zero) return null;
+    try {
+      var b = new byte[(int)Math.Min((ulong)GlobalSize(h), (ulong)(LONG + 2) * 2)];
+      Marshal.Copy(p, b, 0, b.Length);
+      return b;
+    } finally { GlobalUnlock(h); }
+  }
+
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr w);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h);
 }
 
 // Gives the keyboard to a window of ours, and back to the one that had it.

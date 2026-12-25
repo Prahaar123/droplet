@@ -80,8 +80,8 @@ const ALLOWED = [
   /^power (efficiency|balanced|performance)$/,
   /^media (play|next|prev)$/,
 ];
-// Only main gives these: no page chooses which window gets the keyboard.
-const MAIN_ONLY = [/^(un)?focus \d{1,19}$/];
+// Only main gives these: no page chooses which window gets the keyboard, or reads the clipboard.
+const MAIN_ONLY = [/^(un)?focus \d{1,19}$/, /^clip \d{1,9}$/];
 const fromPage = (cmd) => !MAIN_ONLY.some((re) => re.test(cmd));
 const GITHUB_ONLY = [/^(night|dark) [01]$/];
 const STORE_ONLY = [/^startup( [01])?$/]; // Windows' startup task
