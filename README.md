@@ -34,6 +34,10 @@ If Smart App Control is on, Windows blocks unsigned installers and there is no R
 
 To open droplet, press **Ctrl+Alt+C** or click its tray icon. If your taskbar hides itself, you can also rest the cursor on the top edge of the screen, just left of the window buttons. Move the cursor away, click elsewhere or press Esc to close it. Right-click the panel or the tray icon for the settings.
 
+## Dragnote
+
+A notepad in the top left corner. Touch the corner, drag the drop out and let go: it spreads into a note. Two tabs, saved as you type, and `2^10 =` shows its result. A click elsewhere puts it away, unless it is pinned. Ctrl+Alt+N opens it too. Notes are plain, unencrypted text files on your PC.
+
 ## Privacy
 
 droplet collects nothing. Once a day at most it asks GitHub for the latest version number, and only tells you about it; you can turn that off. More in [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
@@ -72,6 +76,7 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `main.js` | Window, tray, hotkey, the top-edge hot zone, closing on click-away |
 | `droplet.js` | The liquid's motion, reusable: `origin: 'top'` or `'bottom'` |
 | `glass.js` | Paints the liquid as blurred glass (island's pipeline) |
+| `note/` | Dragnote: the corner and the drop, the note, its files, the maths |
 | `panel.html`, `panel.css`, `panel.js` | The Control Center UI, plus a mock backend for browser preview |
 | `settings/` | The settings window, the settings file and its checks, buttons and accent colours |
 | `helper/ccd.cs` | Windows helper: audio, brightness, radios, Bluetooth, power mode, media keys |

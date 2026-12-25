@@ -16,11 +16,21 @@
 | The part of the screen behind the panel, or behind Dragnote's drop and note, only with the *Glass* background and only while they are open | To blur it into the glass | No, never saved. *Solid*, the default, captures nothing |
 | Where the cursor is, and whether a mouse button is pressed while the panel or the note is open | To open from the top edge or the top left corner, and to close when you click elsewhere | No |
 | Whether the app in the top left corner of each screen fills it, twice a second | To leave the corner alone in games, videos and presentations | No |
+| What you write in Dragnote | To keep your notes | Yes, on this PC, as **plain, unencrypted text**: anyone who can open your files can read it. See [Your notes](#your-notes) |
 | The Windows key and A, only with *Win+A* on | To open droplet with them. Other keys are passed on and not looked at further | No |
 
 Windows counts the list of Wi-Fi networks as location information and may ask you to allow it. droplet doesn't work out where you are.
 
 Your settings are stored on your PC: in `%APPDATA%\droplet`, or for the Microsoft Store version in its own package folder. If the GitHub version was there first, both use `%APPDATA%\droplet`.
+
+## Your notes
+
+Dragnote saves what you write as text files in a `notes` folder beside the settings, while you type. Don't keep passwords in it: the files are not encrypted. *Open notes folder* in the settings shows them.
+
+- *Clear* keeps the old text in a file of its own (`rough.cleared.txt`), so it can be undone, until the next *Clear*. Delete that file too if the text has to be gone.
+- If another program changed a note while it was open, that version is kept as a second file.
+- droplet never sends your notes anywhere, never writes them to a log and doesn't use a spelling service. A backup or sync program you set up yourself may copy the folder.
+- The note is left out of screenshots, recordings and screen shares, unless you turn off *Hide from screen sharing*.
 
 ## What leaves your PC
 
@@ -33,7 +43,9 @@ If [island](https://github.com/yatinannam/island) is running on your PC, under y
 
 ## Removing your data
 
-Uninstalling the Microsoft Store version removes its package folder and what is in it. For the GitHub version, or if you ever had both, also delete `%APPDATA%\droplet`. Wi-Fi networks and Bluetooth devices you added belong to Windows and stay until you remove them.
+**Microsoft Store version:** uninstalling it removes its package folder and what is in it, **your notes included**. Copy them first if you want to keep them.
+
+**GitHub version**, or if you ever had both: uninstalling leaves `%APPDATA%\droplet`, with your notes, in place. Delete that folder to remove them and the settings. Wi-Fi networks and Bluetooth devices you added belong to Windows and stay until you remove them.
 
 ## Questions
 

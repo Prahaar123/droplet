@@ -22,19 +22,21 @@ It runs as you, without administrator rights.
 | Screen content | Only with the *Glass* background: the area behind the open panel, or Dragnote's drop and note, in memory |
 | Mouse | Dragnote takes the mouse in the 6 x 6 px of each screen's top left corner. Once the cursor has touched those, it takes it on the visible bulge too, about 40 x 40 px, until 150 ms after the cursor has left. No mouse hook. Twice a second the helper looks at the size and frame of the window there, not its title or content, to see whether it is fullscreen |
 | Keyboard | Two hotkeys, one of them Dragnote's. Esc, only while a drop is being dragged. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
-| Files | `%APPDATA%\droplet`: settings, and in the GitHub edition when it last looked for an update. The Store edition keeps its settings in its package folder, unless `%APPDATA%\droplet` was already there |
+| Files | `%APPDATA%\droplet`: settings, Dragnote's notes as plain, unencrypted text (`notes`), its last tab and place (`dragnote.json`), and in the GitHub edition when it last looked for an update. The Store edition keeps all of this in its package folder, unless `%APPDATA%\droplet` was already there |
 | Network (GitHub edition) | One HTTPS request a day at most to `api.github.com/repos/Prahaar123/droplet/releases/latest`, which can be turned off. Only the version number in the answer is used; the *Download* button opens a fixed address in your browser. The Store edition makes no requests |
 | Links | `prahaar-droplet://open` and `prahaar-droplet://settings?x=…&y=…` open a window. Any website can call them, so they do nothing else, and everything that is not exactly this is ignored |
 | island | One line of JSON to `\\.\pipe\island-<user>` when Wi-Fi or a Bluetooth device connects or disconnects ([docs/ISLAND-LINK.md](docs/ISLAND-LINK.md)). Only to a program of the same Windows user, which can see who called but not act as them |
 
-*Control Center* off in the settings removes the startup entry and quits: no process, helper or keyboard hook stays.
+*Control Center* off in the settings removes the startup entry and quits, Dragnote included: no process, helper or keyboard hook stays.
 
 ## Hardening
 
 - The pages run with `contextIsolation` and `sandbox`, without `nodeIntegration`, and load only local files.
 - Whatever a page sends the helper has to match a fixed list of commands (`helper/index.js`). The names of networks and devices are shown as text, never as HTML.
 - The built app can't be used to run other code: Electron's `runAsNode`, `NODE_OPTIONS` and `--inspect` are off, and its code is loaded only from its own archive, whose integrity is checked.
-- The panel and Dragnote are left out of screenshots, recordings and screen shares.
+- The panel and Dragnote are left out of screenshots, recordings and screen shares. For Dragnote this can be turned off.
+- Note text is put on the page as text, never as HTML, and never into an error or a log. Its maths has its own small parser: nothing written in a note is ever run.
+- The panel's page can open only Dragnote's two pages, by exact address, and those can't go anywhere else.
 
 ## The installer is not signed
 

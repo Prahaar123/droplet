@@ -95,19 +95,24 @@ Where this differs from the section above, this wins. Later rounds below win ove
 - **Privacy:** sample names only in code, tests and screenshots (Home_5G, Library_WiFi). The history was rewritten on 2026-12-25 to the owner's GitHub no-reply address. Commit only with that address.
 - Tests: `npm test`. A change to what droplet reads, stores or sends also has to change PRIVACY.md and SECURITY.md.
 
-## Dragnote (branch `dragnote`, started 2026-12-25)
+## Dragnote (branch `dragnote`, built 2026-12-25)
 
-A notepad pulled out of the top left corner as a drop. **Part 1 is built:** the drag, the drop, an empty note, Ctrl+Alt+N. The owner tries the feel before Part 2: tabs Rough and Important, text files in `userData\notes`, autosave, Clear with Undo, maths, pin, move and resize, the settings section.
+A notepad pulled out of the top left corner as a drop: tabs Rough and Important, saved while typing, Clear with Undo, quick maths, pin, move, size.
 
+- **Text** (`files.js`): `userData\notes\rough.txt` and `important.txt`. Nothing typed may be lost: main has every change at once and writes within 0.4 s and before closing. Clear first copies to `*.cleared.txt`, Undo puts that above what was typed since. A file changed elsewhere is kept as `rough (2).txt`, one that isn't UTF-8 is shown as unreadable and never written. Last tab and place are in `dragnote.json`, so Reset to defaults doesn't touch them.
+- **Never wait for `fsync` when saving:** it takes up to 100 ms and made the closing visibly late. It follows in the background.
+- **Maths** (`maths.js`): the result is only shown, never part of the text. Anything unclear shows nothing.
+- **Pin** lasts until the note closes. Esc and the hotkey close a pinned note too.
+- **Hide from screen sharing** off makes the note solid, or the glass would blur its own picture.
 - **Owner's decisions:** a click elsewhere always closes it unless pinned, saving first; an "Open notes folder" button; uninstalling the GitHub edition leaves the notes; PRIVACY.md says they are plain, unencrypted text; the Control Center off switch says that it turns off Dragnote too; a drag opens the note where it is let go, the hotkey where it last was.
 - **The feel is approved (2026-12-25):** drop, neck, 60 px limit, opening and closing stay exactly as they are.
-- **Windows** (`note/index.js`): the stage has the drop, 80 x 80 px in the corner, as big as the screen only while the drop moves (one row less, or it counts as fullscreen). Same top left corner, so growing never shifts the picture. The note has its own window, made when a drag starts, destroyed 30 s after closing. They hand over while drawing the same shape. `pull.js` is the motion, a subclass of `Droplet`; the Control Center's own is pinned by a test.
+- **Windows** (`note/index.js`): the stage has the drop, 80 x 80 px in the corner, as big as the screen only while the drop moves (one row less, or it counts as fullscreen). Same top left corner, so growing never shifts the picture. The note has its own window, made when a drag starts, destroyed 30 s after closing. The panel's page opens both (`host.open`, `options`, `created`), so all pages share one process; if it crashes, main saves the notes, reloads the panel and starts Dragnote again. They hand over while drawing the same shape. `pull.js` is the motion, a subclass of `Droplet`; the Control Center's own is pinned by a test.
 - **The corner** (`bulge.js`, decided 2026-12-25): each screen has an invisible corner window that takes the mouse all the time, cut by `setShape` to 6 x 6 px. Touching those arms it: the bulge pops out and the window is cut to the same outline, about 40 x 40 px. Armed while the cursor is on it and 150 ms after. Unarmed, the bulge is only a faint hint and takes nothing, so a browser's first tab is never in the way. Never switch the corner on when the cursor is seen coming: a fast press is faster than the 16 ms tick. The stage's page opens these windows itself, so they share its process and it hears their pointer events without IPC. No hook, and not focusable.
 - **A drag also has to be 50 px long** (`MOVED`), or a small one from the bulge's rim would pass the 60 px limit.
 - **Fullscreen:** the helper is asked (`full x y`) for every screen twice a second, so the answer is there before the cursor. Until the first one the corner is off.
 - **Control Center at the top left:** its hot zone starts at 150 px and the bulge ends 40 px from the corner. The corner is off while its panel is open, its hot zone while a drop is dragged.
-- **Idle cost** (30 s, own profile): 158 MB private before, 195 MB after; CPU 0.9 and 1.3% of one core, which is within the noise.
-- **Not tested:** a real fullscreen app, more than one real screen.
+- **Idle cost** (three versions side by side, 30 s, own profiles): 162 MB private without Dragnote, 190 with the stage in its own process, 176 now. About 6 MB of the rest is in the GPU process and 5 in the shared page. CPU 0.9 to 1.5% of one core, within the noise.
+- **Checked by the owner:** real Brave, with tabs and fullscreen. **Not tested:** more than one real screen, the notes folder inside the Store package (`realpathSync` should find it), a real shutdown with unsaved text, a real screen share.
 - **Test with simulated input only. Never use the owner's real mouse or keyboard** (no `SetCursorPos`, `mouse_event`, `SendInput`, `keybd_event`): they are working on this PC, and test clicks once landed in their browser. Stub `screen.getCursorScreenPoint`, use `sendInputEvent`, and ask `WindowFromPoint` who would get a press. This holds for all of droplet.
 
 ## Connection events, for island's peeks
