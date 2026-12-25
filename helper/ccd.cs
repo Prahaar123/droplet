@@ -72,6 +72,8 @@ static class Program {
         line = line.Trim();
         // Brightness has its own thread: the audio polling never holds it up.
         if (line.StartsWith("bright ") || line.StartsWith("mon ")) Dimmer.Post(line);
+        // Dragnote's corner is off until this is answered.
+        else if (line.StartsWith("full ")) SafeRun(delegate () { Full.Answer(line); });
         else queue.Add(line);
       }
       queue.CompleteAdding();
@@ -1685,6 +1687,56 @@ static class Taskbar {
   [StructLayout(LayoutKind.Sequential)]
   struct APPBARDATA { public int size; public IntPtr hwnd; public uint msg; public uint edge; public int l, t, r, b; public IntPtr param; }
   [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+}
+
+// Whether the window at a point fills its whole screen: a game, a video, a
+// presentation. Asked by Dragnote while the cursor is near its corner. Windows
+// that let the mouse through (droplet's own, overlays) are not seen by it.
+static class Full {
+  public static void Answer(string line) {
+    var p = line.Split(' ');
+    int x, y;
+    if (p.Length != 3 || !int.TryParse(p[1], out x) || !int.TryParse(p[2], out y)) return;
+    IntPtr old = IntPtr.Zero;
+    try { old = SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch (EntryPointNotFoundException) { }
+    bool on;
+    try { on = At(x, y); }
+    finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    Program.Write("{\"type\":\"full\",\"on\":" + (on ? "true" : "false") + "}");
+  }
+
+  static bool At(int x, int y) {
+    int state;
+    // An exclusive Direct3D app or a presentation, whatever its window says.
+    if (SHQueryUserNotificationState(out state) == 0 && (state == 3 || state == 4)) return true;
+    IntPtr w = GetAncestor(WindowFromPoint(new POINT { x = x, y = y }), 2 /* GA_ROOT */);
+    if (w == IntPtr.Zero || w == GetShellWindow()) return false;
+    var name = new StringBuilder(64);
+    GetClassName(w, name, name.Capacity);
+    if (name.ToString() == "WorkerW" || name.ToString() == "Progman") return false; // the desktop
+    // Maximised with a hidden taskbar also covers everything, but it still has
+    // its frame. Fullscreen apps take theirs off.
+    if (IsZoomed(w) && (GetWindowLong(w, -16) & 0x00C40000 /* caption, sizing border */) != 0) return false;
+    RECT r;
+    var m = new MONITORINFO { size = 40 };
+    if (!GetWindowRect(w, out r) || !GetMonitorInfo(MonitorFromPoint(new POINT { x = x, y = y }, 2), ref m)) return false;
+    return r.l <= m.all.l && r.t <= m.all.t && r.r >= m.all.r && r.b >= m.all.b;
+  }
+
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int size; public RECT all, work; public uint flags; }
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint what);
+  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int max);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr w);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr w, int index);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out RECT r);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint how);
+  [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
 }
 
 // Win+A opens the panel instead of Quick Settings, only while the setting is on.

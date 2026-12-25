@@ -74,6 +74,7 @@ const ALLOWED = [
   /^bt yes( [0-9A-Za-z]{1,16})?$/,
   /^bt no$/,
   /^taskbar$/,
+  /^full -?\d{1,6} -?\d{1,6}$/, // is a fullscreen app at this point of the screen?
   /^wina [01]$/,
   /^hotspot [01]$/,
   /^power (efficiency|balanced|performance)$/,
