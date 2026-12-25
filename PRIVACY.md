@@ -15,7 +15,7 @@
 | Brightness, power mode, hotspot state, and from GitHub also Night light and Dark mode | For their buttons | No, only in memory |
 | The part of the screen behind the panel, or behind Dragnote's drop and note, only with the *Glass* background and only while they are open | To blur it into the glass | No, never saved. *Solid*, the default, captures nothing |
 | Where the cursor is, and whether a mouse button is pressed while the panel or the note is open | To open from the top edge or the top left corner, and to close when you click elsewhere | No |
-| Whether the app in the top left corner fills the whole screen, only while the cursor is near that corner | To leave the corner alone in games, videos and presentations | No |
+| Whether the app in the top left corner of each screen fills it, twice a second | To leave the corner alone in games, videos and presentations | No |
 | The Windows key and A, only with *Win+A* on | To open droplet with them. Other keys are passed on and not looked at further | No |
 
 Windows counts the list of Wi-Fi networks as location information and may ask you to allow it. droplet doesn't work out where you are.
