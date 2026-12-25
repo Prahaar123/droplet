@@ -11,18 +11,25 @@
 //   host.busy()               the Control Center is open: the corner is off
 //   host.askFull({ x, y })    asks the helper whether a fullscreen app is there
 //   host.changed()            the note opened or closed
+//   host.settings()           noteDrag and noteHidden (settings/store.js)
+//   host.open(url, name)      the Control Center's page opens a window; main asks
+//                             options() about it and hands it to created()
+//   host.dir                  the profile: notes\ and dragnote.json go there
 
-const { BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
+const { globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const place = require('./place');
 const bulge = require('./bulge');
+const { Notes, Place, TABS } = require('./files');
 
-const KEYS = 'Ctrl+Alt+N';
 const ASK_MS = 500;       // how often to ask about fullscreen: known before the cursor comes
 const GRACE_MS = 150;     // the bulge stays armed this long after the cursor left it
 const STUCK_MS = 1500;    // a page that doesn't answer never leaves a big window behind
 const NOTE_LIVES_MS = 30000; // the closed note's window, for a quick second look
 const FADE_MS = 80;
+const FROM_NOTE = new Set(['note-ready', 'painted', 'close', 'text', 'tab', 'clear', 'undo', 'pin', 'grab']);
+const GRABS = ['move', 'right', 'bottom', 'both'];
 const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
 
 const LOOK = {
@@ -31,6 +38,9 @@ const LOOK = {
   alwaysOnTop: true, type: 'toolbar', backgroundColor: '#00000000',
 };
 
+const page = (file, focusable) => ({ url: pathToFileURL(path.join(__dirname, file)).href, focusable });
+const PAGES = { 'dragnote-stage': page('stage.html', false), 'dragnote-note': page('note.html', true) };
+
 class Dragnote {
   constructor(host) {
     this.host = host;
@@ -38,13 +48,16 @@ class Dragnote {
     this.stage = null;
     this.note = null;
     this.on = false;
-    this.last = null;      // where the note last was, for the hotkey
+    this.notes = new Notes(path.join(host.dir, 'notes'), (ok) => this._send(this.note, 'saved', ok));
+    this.place = new Place(path.join(host.dir, 'dragnote.json'));
+    this.last = this.place.rect; // where the note last was, for the hotkey
+    this.grab = null;      // being moved or sized: { what, from: the cursor, rect }
     this.pinned = false;
     this.asked = 0;
     this.corners = new Map(); // display id -> { win, bounds, probe, full }
     this.armed = null;     // the display whose bulge can be grabbed
     this.left = 0;         // since when the cursor is off it
-    this.rebuild = () => { if (this.on && this.stageReady) this._corners(); };
+    this.rebuild = () => { if (this.on && this.stageReady) { this._corners(); this._refit(); } };
     this.level = 0;
     ipcMain.on('note', (e, name, data) => {
       const from = [this.stage, this.note].find((w) => w && !w.isDestroyed() && w.webContents === e.sender);
@@ -55,77 +68,105 @@ class Dragnote {
   get pulling() { return this.state === 'pulling'; }
   get isOpen() { return this.state === 'open' || this.state === 'opening'; }
 
+  // `dir`: where the notes are, as plain text.
+  get dir() { return this.notes.dir; }
+
+  // Only once the Control Center's page is there: it opens the windows (host.open).
   start() {
     if (this.on) return;
     this.on = true;
     this.display = screen.getPrimaryDisplay();
     this._createStage();
     for (const e of DISPLAY_EVENTS) screen.on(e, this.rebuild);
-    try { this.keys = globalShortcut.register(KEYS, () => this.toggle()); } catch { this.keys = false; }
-    if (!this.keys) console.error(`${KEYS} is taken by another app`);
   }
 
+  // Off: no window, no corner, no question to the helper stays.
   stop() {
+    if (!this.on) return;
     this.on = false;
+    this.state = 'closed';
+    this.save();
     for (const e of DISPLAY_EVENTS) screen.removeListener(e, this.rebuild);
     this._dropCorners();
-    if (this.keys) globalShortcut.unregister(KEYS);
-    this.keys = false;
     this._esc(false);
-    clearTimeout(this.stuck);
-    clearTimeout(this.noteTimer);
+    for (const t of [this.stuck, this.noteTimer, this.hideTimer]) clearTimeout(t);
     for (const w of [this.stage, this.note]) if (w && !w.isDestroyed()) w.destroy();
-    this.stage = this.note = null;
-    this.state = 'closed';
+    this.stage = this.note = this.noteReady = null;
+    this.stageReady = false;
     this.host.changed();
   }
 
-  _window(bounds, page, more) {
-    const win = new BrowserWindow({
-      ...LOOK, ...bounds, title: 'Dragnote', ...more,
+  // A setting of ours changed: the corner drag, or whether screen shares show it.
+  refresh() {
+    if (!this.on) return;
+    for (const w of [this.stage, this.note]) if (w && !w.isDestroyed()) w.setContentProtection(this.host.settings().noteHidden);
+    this.look();
+    this.rebuild();
+  }
+
+  save() {
+    this.notes.flush();
+    this.place.rect = this.last;
+    this.place.save();
+  }
+
+  // The windows are opened by the Control Center's page, so all of droplet's
+  // pages share one process. On its own the stage alone cost 25 MB or more.
+  options(frameName, url) {
+    if (!this.on || !Object.hasOwn(PAGES, frameName) || url !== PAGES[frameName].url) return null;
+    const page = PAGES[frameName];
+    return {
+      ...LOOK, title: 'Dragnote', width: 80, height: 80, focusable: page.focusable,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
-    });
+    };
+  }
+
+  created(win, frameName) {
+    if (!this.on || !Object.hasOwn(PAGES, frameName)) { win.destroy(); return; }
     win.setAlwaysOnTop(true, 'pop-up-menu');
-    win.setContentProtection(true);
+    win.setContentProtection(this.host.settings().noteHidden);
     win.setIgnoreMouseEvents(true);
     win.mouse = false;
-    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    // Its own page is on its way when we get here; nothing else ever loads in it.
+    win.webContents.on('will-navigate', (e, url) => { if (url !== PAGES[frameName].url) e.preventDefault(); });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.loadFile(path.join(__dirname, page));
-    return win;
+    if (frameName === 'dragnote-stage') this._stageMade(win); else this._noteMade(win);
   }
 
   _createStage() {
-    // Never takes the focus: a click or a short drag leaves the app below as it was.
-    const win = this.stage = this._window(place.idle(this.display.bounds), 'stage.html', { focusable: false });
     this.stageReady = false;
-    // Its page opens the corners' windows: they share its process, and it hears their mouse itself.
+    this.host.open(PAGES['dragnote-stage'].url, 'dragnote-stage');
+  }
+
+  // Never takes the focus: a click or a short drag leaves the app below as it was.
+  _stageMade(win) {
+    this.stage = win;
+    this._bounds(win, place.idle(this.display.bounds));
+    // Its page opens the corners' windows, and hears their mouse itself.
     win.webContents.setWindowOpenHandler(({ url, frameName }) => (url === 'about:blank' && /^corner--?\d+$/.test(frameName) ? {
       action: 'allow',
       overrideBrowserWindowOptions: { ...LOOK, title: 'Dragnote corner', focusable: false, width: 40, height: 40 },
     } : { action: 'deny' }));
     win.webContents.on('did-create-window', (w, { frameName }) => this._corner(w, Number(frameName.slice(7))));
-    win.webContents.on('render-process-gone', () => {
-      if (this.stage !== win) return;
-      this._dropCorners();
-      win.destroy();
-      this._esc(false);
-      if (this.note && !this.note.isDestroyed()) this.note.destroy();
-      this.note = null;
-      this.state = 'closed';
-      this.host.changed();
-      setTimeout(() => { if (this.on) this._createStage(); }, 1000);
-    });
   }
 
   _createNote() {
     clearTimeout(this.noteTimer);
-    if (this.note && !this.note.isDestroyed()) return;
+    if (this.noteReady && (!this.note || !this.note.isDestroyed())) return; // there, or on its way
+    this.note = null;
     this.noteReady = new Promise((done) => { this._noteDrawn = done; });
-    this.note = this._window({ x: 0, y: 0, width: 400, height: 400 }, 'note.html');
-    this.note.on('closed', () => {
+    this.host.open(PAGES['dragnote-note'].url, 'dragnote-note');
+  }
+
+  _noteMade(win) {
+    this.note = win;
+    win.on('session-end', () => this.save()); // Windows is shutting down
+    win.on('closed', () => {
+      if (this.note !== win) return;
+      this.note = this.noteReady = null;
+      this.grab = null;
       // Alt+F4: the drop's window may still be big.
-      if (this.isOpen) this._idle();
+      if (this.on && this.isOpen) { this.save(); this._idle(); }
     });
   }
 
@@ -154,8 +195,9 @@ class Dragnote {
   tick(p, d) {
     if (!this.on || !this.stageReady) return;
     if (this.isOpen) {
+      if (this.grab) this._drag(p, d);
       const r = this.rect;
-      this._mouse(this.note, p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+      this._mouse(this.note, !!this.grab || (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h));
     }
     const now = Date.now();
     if (now - this.asked >= ASK_MS) {
@@ -176,7 +218,7 @@ class Dragnote {
     const here = this.corners.get(d.id), c = place.corner(p, d.bounds);
     const level = here && this._free(here) ? c.level : 0;
     if (level === this.level) return;
-    if (level && !this.level) { this._display(d.id); this._send(this.stage, 'look', this.host.look()); }
+    if (level && !this.level) { this._display(d.id); this._send(this.stage, 'look', this._look()); }
     this.level = level;
     this._send(this.stage, 'hint', level);
   }
@@ -200,6 +242,7 @@ class Dragnote {
     if (this.state === 'pulling') { setTimeout(this.rebuild, 1000); return; } // it holds the mouse now
     this._disarm();
     this._dropCorners();
+    if (!this.host.settings().noteDrag) return;
     for (const d of screen.getAllDisplays()) {
       const probe = screen.dipToScreenPoint({ x: d.bounds.x + 12, y: d.bounds.y + 12 }); // outside the 6 px, so the app is there
       this.corners.set(d.id, { win: null, bounds: d.bounds, probe, full: null }); // null: not known yet
@@ -260,20 +303,49 @@ class Dragnote {
     this._bounds(this.stage, place.idle(this.display.bounds));
   }
 
-  look() { for (const w of [this.stage, this.note]) this._send(w, 'look', this.host.look()); }
+  // Glass would blur its own picture once screen captures show the note: then it is solid.
+  _look() { const l = this.host.look(); return { ...l, glass: l.glass && this.host.settings().noteHidden }; }
+
+  look() { for (const w of [this.stage, this.note]) this._send(w, 'look', this._look()); }
+
+  _capture(win, d) { if (win && !win.isDestroyed() && this._look().glass) this.host.capture(win, d); }
+
+  // ---- moving and sizing: the cursor is polled anyway, and it can be on any screen
+
+  _drag(p, d) {
+    const { what, from, rect: r } = this.grab, dx = p.x - from.x, dy = p.y - from.y;
+    const to = what === 'move' ? place.fit(d.workArea, r.x + dx, r.y + dy, r)
+      : place.sized(screen.getDisplayMatching({ x: r.x, y: r.y, width: r.w, height: r.h }).workArea, r, what === 'bottom' ? 0 : dx, what === 'right' ? 0 : dy);
+    this._put(to, d);
+  }
+
+  _put(to, d) {
+    if (['x', 'y', 'w', 'h'].every((k) => to[k] === this.rect[k])) return;
+    this.rect = this.last = to;
+    this._bounds(this.note, place.around(to));
+    this._send(this.note, 'moved', this.note.getBounds());
+    if (d.id !== this.shownOn) { this.shownOn = d.id; this._capture(this.note, d); }
+  }
+
+  // A screen went away or changed: back onto one.
+  _refit() {
+    if (this.state !== 'open') return;
+    const r = this.rect, d = screen.getDisplayMatching({ x: r.x, y: r.y, width: r.w, height: r.h });
+    this._put(place.fit(d.workArea, r.x, r.y, r), d);
+  }
 
   _message(name, data, from) {
-    if (from === this.note && name !== 'note-ready' && name !== 'painted' && name !== 'close') return undefined;
+    if ((from === this.note) !== FROM_NOTE.has(name)) return undefined;
     switch (name) {
       case 'stage-ready':
         this.stageReady = true;
         this.level = 0;
-        this._send(this.stage, 'look', this.host.look());
+        this._send(this.stage, 'look', this._look());
         this.stage.showInactive();
         this._corners();
         return undefined;
       case 'note-ready':
-        this._send(this.note, 'look', this.host.look());
+        this._send(this.note, 'look', this._look());
         return this._noteDrawn();
       case 'arm': return this._arm(data);
       case 'press':
@@ -311,6 +383,18 @@ class Dragnote {
         return undefined;
       case 'idle': return this._idle();
       case 'close': return this.close();
+      case 'text': return data ? this.notes.set(data.tab, data.text) : undefined;
+      case 'tab':
+        if (TABS.includes(data)) { this.place.tab = data; this.place.save(); }
+        return undefined;
+      case 'clear': case 'undo':
+        if (TABS.includes(data) && this.notes[name](data)) this._send(this.note, 'note', { tab: data, ...this.notes.view(data) });
+        return undefined;
+      case 'pin': this.pinned = data === true; return undefined;
+      case 'grab':
+        if (this.grab && !data) this.save();
+        this.grab = this.state === 'open' && GRABS.includes(data) ? { what: data, from: screen.getCursorScreenPoint(), rect: this.rect } : null;
+        return undefined;
     }
     return undefined;
   }
@@ -320,19 +404,19 @@ class Dragnote {
     const b = place.stage(this.display.bounds);
     this._bounds(this.stage, b);
     this._send(this.stage, 'size', { w: b.width, h: b.height });
-    this.host.capture(this.stage, this.display);
+    this._capture(this.stage, this.display);
   }
 
   _watchdog() {
     clearTimeout(this.stuck);
-    this.stuck = setTimeout(() => { if (this.state !== 'open') { this._hideNote(); this.stage.webContents.reload(); this._idle(); } }, STUCK_MS);
+    this.stuck = setTimeout(() => { if (this.state !== 'open') { this._hideNote(); if (!this.note) this.noteReady = null; if (this.stage) this.stage.webContents.reload(); this._idle(); } }, STUCK_MS);
   }
 
   // Small again. The note is open now, or nothing is.
   _idle() {
     clearTimeout(this.stuck);
     this._esc(false);
-    this._bounds(this.stage, place.idle(this.display.bounds));
+    if (this.stage && !this.stage.isDestroyed()) this._bounds(this.stage, place.idle(this.display.bounds));
     this.level = 0;
     const open = this.state === 'opening' && this.note && !this.note.isDestroyed() && this.note.isVisible();
     this.state = open ? 'open' : 'closed';
@@ -356,6 +440,8 @@ class Dragnote {
   _open(rect) {
     this.state = 'opening';
     this.closeNext = false;
+    this.pinned = false; // for as long as it is open
+    this.grab = null;
     this.rect = this.last = rect;
     this._disarm();
     this._gates();
@@ -371,12 +457,13 @@ class Dragnote {
     await this.noteReady;
     if (this.state !== 'opening' || !this.note || this.note.isDestroyed()) return;
     this._bounds(this.note, place.around(this.rect));
-    this._send(this.note, 'look', this.host.look());
+    this._send(this.note, 'look', this._look());
     this.note.show();
     this.note.focus();
     this.note.moveTop();
-    this._send(this.note, 'show');
-    this.host.capture(this.note, this.display);
+    this._send(this.note, 'show', { tab: this.place.tab, notes: this.notes.load(), saved: !this.notes.failed });
+    this.shownOn = this.display.id;
+    this._capture(this.note, this.display);
   }
 
   toggle() {
@@ -401,9 +488,11 @@ class Dragnote {
   }
 
   close() {
+    if (this.isOpen) this.save();
     if (this.state === 'opening') { this.closeNext = true; return; } // it is there in a moment
     if (this.state !== 'open') return;
     this.state = 'closing';
+    this.grab = null;
     this.display = screen.getDisplayMatching({ x: this.rect.x, y: this.rect.y, width: this.rect.w, height: this.rect.h });
     this._grow();
     const b = this.display.bounds;

@@ -8,6 +8,7 @@ const PAD = 44;      // room for the shadow around the note, in its window
 const GRIP = 22;     // the drop holds the note this far below its top edge
 const IDLE = 80;     // the window when nothing happens: the corner and its bulge
 const SIZE = { w: 340, h: 380 };
+const LEAST = { w: 260, h: 200 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
 
@@ -29,6 +30,15 @@ function fit(work, x, y, size) {
   };
 }
 
+// Dragged by an edge: the top left corner stays where it is.
+function sized(work, r, dx, dy) {
+  return {
+    x: r.x, y: r.y,
+    w: Math.round(clamp(r.w + dx, LEAST.w, work.x + work.width - MARGIN - r.x)),
+    h: Math.round(clamp(r.h + dy, LEAST.h, work.y + work.height - MARGIN - r.y)),
+  };
+}
+
 // Let go at p: the note hangs from the drop by the middle of its top edge.
 const dropped = (work, p, size) => fit(work, p.x - size.w / 2, p.y - GRIP, size);
 
@@ -39,4 +49,4 @@ const idle = (b) => ({ x: b.x, y: b.y, width: IDLE, height: IDLE });
 const grab = (b) => ({ x: b.x, y: b.y, width: ARMED.w, height: ARMED.w });
 const around = (r) => ({ x: r.x - PAD, y: r.y - PAD, width: r.w + PAD * 2, height: r.h + PAD * 2 });
 
-module.exports = { PAD, SIZE, corner, fit, dropped, stage, idle, grab, around };
+module.exports = { PAD, SIZE, corner, fit, sized, dropped, stage, idle, grab, around };

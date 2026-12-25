@@ -8,10 +8,28 @@
 </head>
 <body>
 <canvas id="glass"></canvas>
-<div id="note" role="dialog" aria-label="Dragnote" tabindex="-1">
-  <div id="grip"></div>
+<div id="note" role="dialog" aria-label="Dragnote">
+  <header id="top">
+    <div id="grip"></div>
+    <div class="seg" role="tablist">
+      <button role="tab" id="tab-rough" data-tab="rough" aria-controls="page-rough">Rough</button><button role="tab" id="tab-important" data-tab="important" aria-controls="page-important">Important</button>
+    </div>
+    <button id="pin" class="round" aria-label="Keep open" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 3h8v1.800l-1.200 1V11l2.700 2.700V15.500H12.900V21h-1.800v-5.500H6.500v-1.800L9.200 11V5.800L8 4.800z"/></svg></button>
+  </header>
+  <div class="page" id="page-rough" role="tabpanel" aria-labelledby="tab-rough"></div>
+  <div class="page" id="page-important" role="tabpanel" aria-labelledby="tab-important"></div>
+  <footer>
+    <span id="status" role="status"></span>
+    <button id="undo" hidden>Undo</button>
+    <button id="clear" hidden>Clear</button>
+  </footer>
+  <div class="edge" data-edge="right"></div>
+  <div class="edge" data-edge="bottom"></div>
+  <div class="edge" data-edge="both"></div>
 </div>
 <script src="../glass.js"></script>
+<script src="../settings/options.js"></script>
+<script src="maths.js"></script>
 <script src="note.js"></script>
 </body>
 </html>

@@ -5,12 +5,13 @@
   const { BUTTONS, buttonKeys, ACCENTS, accent } = window.Options;
   const api = window.settings;
   let p = null;         // the last payload
-  let recording = false;
-  let taken = '';       // the keys main could not register
+  let recording = '';   // the hotkey that is waiting for new keys
+  let refused = {};     // { id, text }: the last keys main could not take
 
   // Natural height of the page, so main can size the window to it.
   const reportSize = () => api.resize($('scroll').scrollHeight);
 
+  const SWITCHES = ['hotkey', 'trayClick', 'winA', 'note', 'noteDrag', 'noteHotkey', 'noteHidden'];
   const setSwitch = (id, on) => { $(id).classList.toggle('on', on); $(id).setAttribute('aria-checked', String(on)); };
 
   function render(next) {
@@ -40,7 +41,8 @@
     renderSlots();
     $('position').value = v.position;
     renderKeys();
-    for (const id of ['hotkey', 'trayClick', 'winA']) setSwitch(id, v[id]);
+    for (const id of SWITCHES) setSwitch(id, v[id]);
+    $('noteMore').hidden = !v.note;
     setSwitch('hotZone', p.hotZone);
     setSwitch('startup', p.startWithWindows);
     setSwitch('updates', v.updates);
@@ -179,54 +181,64 @@
     return NAMED[code] || '';
   }
 
+  // Two of them, the panel's and Dragnote's: the button's id is the setting's name.
+  const HOTKEYS = ['keys', 'noteKeys'];
   let held = '';
   function renderKeys() {
-    $('keys').textContent = recording ? held || 'Press keys…' : p.values.keys;
-    $('keys').classList.toggle('rec', recording);
-    let text = '';
-    if (recording) text = 'Esc to cancel. If nothing happens, another app uses those keys.';
-    else if (taken) text = `${taken} is taken by another app.`;
-    else if (p.hotkeyTaken) text = 'Taken by another app. Choose other keys.';
-    $('keysNote').textContent = text;
-    $('keysNote').hidden = !text;
-    $('keysNote').classList.toggle('warn', !recording && !!text);
+    for (const id of HOTKEYS) {
+      const rec = recording === id;
+      $(id).textContent = rec ? held || 'Press keys…' : p.values[id];
+      $(id).classList.toggle('rec', rec);
+      let text = '';
+      if (rec) text = 'Esc to cancel. If nothing happens, another app uses those keys.';
+      else if (refused.id === id) text = refused.text;
+      else if (p.taken[id]) text = 'Taken by another app. Choose other keys.';
+      const note = $(id + 'Note');
+      note.textContent = text;
+      note.hidden = !text;
+      note.classList.toggle('warn', !rec && !!text);
+    }
   }
-  // While recording main lets go of the current hotkey, or it would open the panel.
-  function record(on) {
-    if (recording === on) return;
-    recording = on;
+  // While recording main lets go of both hotkeys, or they would open something.
+  function record(id) {
+    if (recording === id) return;
+    const was = recording;
+    recording = id;
     held = '';
-    if (on) taken = '';
-    api.action('record', on);
+    if (id) refused = {};
+    if (!was !== !id) api.action('record', !!id);
     renderKeys();
     reportSize();
   }
-  $('keys').addEventListener('click', () => record(!recording));
-  $('keys').addEventListener('blur', () => record(false));
+  for (const id of HOTKEYS) {
+    $(id).addEventListener('click', () => record(recording === id ? '' : id));
+    $(id).addEventListener('blur', () => { if (recording === id) record(''); });
+  }
   addEventListener('keydown', (e) => {
     if (!recording) { if (e.key === 'Escape') { if (picked) pick(null); else api.action('hide'); } return; }
     e.preventDefault();
-    if (e.key === 'Escape') return record(false);
+    if (e.key === 'Escape') return record('');
     const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
     const key = e.metaKey ? '' : keyName(e.keyCode);
     held = mods.map((m) => m + '+').join('') + key;
     renderKeys();
-    if (key) api.action('keys', held); // main answers with 'keysResult' in the payload
+    if (key) api.action(recording, held); // main answers with 'keysResult' in the payload
   });
   addEventListener('keyup', () => { if (recording) { held = ''; renderKeys(); } });
 
   // ---- the rest
 
   $('position').addEventListener('change', () => api.set({ position: $('position').value }));
-  for (const id of ['hotkey', 'trayClick', 'winA']) $(id).addEventListener('click', () => api.set({ [id]: !p.values[id] }));
+  for (const id of SWITCHES) $(id).addEventListener('click', () => api.set({ [id]: !p.values[id] }));
   $('hotZone').addEventListener('click', () => api.action('hotZone', !p.hotZone));
   $('startup').addEventListener('click', () => api.action('startup', !p.startWithWindows));
   $('updates').addEventListener('click', () => api.set({ updates: !p.values.updates }));
+  $('notes').addEventListener('click', () => api.action('notes'));
   $('download').addEventListener('click', () => api.action('download'));
   let sure = 0;
   const calm = () => { clearTimeout(sure); sure = 0; $('reset').textContent = 'Reset to defaults'; };
   $('reset').addEventListener('click', () => {
-    if (sure) { calm(); taken = ''; api.action('reset'); return; }
+    if (sure) { calm(); refused = {}; api.action('reset'); return; }
     $('reset').textContent = 'Reset everything?';
     sure = setTimeout(calm, 3000);
   });
@@ -236,15 +248,15 @@
     const r = next.keysResult;
     if (r) {
       held = '';
-      if (r.ok) { taken = ''; recording = false; }
-      else if (r.why === 'taken') { taken = r.keys; recording = false; }
+      if (r.ok) { refused = {}; recording = ''; }
+      else if (r.why !== 'weak') { refused = { id: recording, text: `${r.keys} is ${r.why === 'ours' ? 'droplet’s other hotkey' : 'taken by another app'}.` }; recording = ''; }
       p = next;
     }
     render(next);
-    if (r && r.why === 'weak') { $('keysNote').textContent = 'Use two of Ctrl, Alt and Shift with a key.'; reportSize(); }
+    if (r && r.why === 'weak') { $((recording || 'keys') + 'Note').textContent = 'Use two of Ctrl, Alt and Shift with a key.'; reportSize(); }
   });
   api.onShown(() => document.body.classList.add('shown'));
-  api.onHiding(() => { record(false); pick(null); calm(); askOff(false); tab('cc'); taken = ''; document.body.classList.remove('shown'); });
+  api.onHiding(() => { record(''); pick(null); calm(); askOff(false); tab('cc'); refused = {}; document.body.classList.remove('shown'); });
   api.get().then((v) => { if (v) render(v); });
   document.fonts.ready.then(() => { if (p) reportSize(); });
 })();

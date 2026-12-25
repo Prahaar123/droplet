@@ -3,6 +3,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const Module = require('module');
+const os = require('os');
+const path = require('path');
 const { EventEmitter } = require('events');
 const bulge = require('../note/bulge');
 
@@ -36,11 +38,11 @@ Module._load = load;
 
 function setup(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1e6 });
-  ipcMain.removeAllListeners();
-  const world = { busy: false, full: new Set(), pos: { x: 900, y: 500 } };
-  const n = new Dragnote({ look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
-  n.start();
+  ipcMain.removeAllListeners(); screen.removeAllListeners();
+  const world = { settings: { noteDrag: true, noteHidden: true }, busy: false, full: new Set(), pos: { x: 900, y: 500 } };
   const wins = {};
+  const n = new Dragnote({ dir: path.join(os.tmpdir(), 'no-such-dragnote'), settings: () => world.settings, open: (url, name) => { if (n.options(name, url)) n.created(new Win(), name); }, look: () => ({}), capture() {}, changed() {}, busy: () => world.busy, askFull: (p) => n.fullscreen({ ...p, on: world.full.has(p.x < 1920 ? 1 : 2) }) });
+  n.start();
   n.stage.onSend = (name, d) => {
     if (name === 'note-corners') for (const id of d) { wins[id] = new Win(); n.stage.webContents.emit('did-create-window', wins[id], { frameName: `corner-${id}` }); }
   };
@@ -139,4 +141,29 @@ test('during a drag the corner keeps the mouse, and lets go of it the moment it 
   assert.ok(wins[1].ignore);
   say('idle');
   assert.ok(n.state === 'closed' && wins[1].takes(0, 0) && !wins[1].takes(20, 20));
+});
+
+test('corner drag off: no corner takes anything, on again: it does', (t) => {
+  const { n, wins, world, tick } = setup(t);
+  world.settings.noteDrag = false; n.refresh(); tick();
+  assert.ok(!wins[1].takes(0, 0) && n.corners.size === 0);
+  world.settings.noteDrag = true; n.refresh(); tick(500);
+  assert.ok(wins[1].takes(0, 0));
+});
+
+test('Dragnote off: nothing of it is left', (t) => {
+  const { n, wins, tick } = setup(t);
+  const { stage } = n;
+  n.stop(); tick();
+  assert.ok(stage.dead && wins[1].dead && wins[2].dead && !n.stage && !n.note && n.corners.size === 0);
+  assert.strictEqual(screen.listenerCount('display-added'), 0);
+  assert.strictEqual(n.options('dragnote-stage', 'file:///x'), null, 'and none can be opened');
+});
+
+test('only its two pages can be opened, and only under their names', (t) => {
+  const { n } = setup(t);
+  const { pathToFileURL } = require('url');
+  const url = (f) => pathToFileURL(path.join(__dirname, '..', 'note', f)).href;
+  assert.ok(n.options('dragnote-stage', url('stage.html')) && n.options('dragnote-note', url('note.html')));
+  for (const a of [['dragnote-note', url('stage.html')], ['x', url('note.html')], ['dragnote-note', 'https://example.com/'], ['constructor', undefined]]) assert.strictEqual(n.options(...a), null, a[0]);
 });

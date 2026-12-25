@@ -8,6 +8,7 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell,
   nativeImage, nativeTheme, desktopCapturer, powerSaveBlocker, systemPreferences, net } = require('electron');
 const { execFile } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const { Helper } = require('./helper');
 const edition = require('./edition');
@@ -80,7 +81,7 @@ const store = new Store(app.getPath('userData'), STORE);
 let settings = store.values;
 let settingsWin = null;
 let note = null;         // Dragnote (note/index.js)
-let hotkeyTaken = false; // another app has our hotkey
+const taken = { keys: false, noteKeys: false }; // another app has our hotkeys
 let recording = false;   // the settings window is listening for a new one
 let blocker = null;      // Keep awake, until droplet quits
 const hotZoneOn = () => (settings.hotZone === null ? taskbar.autohide : settings.hotZone);
@@ -121,6 +122,13 @@ function createWindow() {
     send('theme', look());
     place(screen.getPrimaryDisplay(), 'zone');
     win.showInactive();
+    if (settings.note) note.start();
+  });
+  // Dragnote's pages share this one's process (note/index.js), so they go with it.
+  win.webContents.on('render-process-gone', () => {
+    note.stop();
+    if (state !== 'closed') hidden();
+    setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000);
   });
   win.loadFile('panel.html');
   win.on('blur', () => {
@@ -128,7 +136,11 @@ function createWindow() {
     setTimeout(() => { if ((state === 'open' || state === 'opening') && !win.isFocused() && !settingsWin.focused) close(); }, 60);
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const o = note.options(frameName, url);
+    return o ? { action: 'allow', overrideBrowserWindowOptions: o } : { action: 'deny' };
+  });
+  win.webContents.on('did-create-window', (w, { frameName }) => note.created(w, frameName));
 }
 
 // Transparent parts never block clicks: the window takes the mouse only while
@@ -331,17 +343,30 @@ function tick() {
 
 // ---- settings ----------------------------------------------------------------
 
-let registered = '';
+let registered = [];
 function setHotkey() {
-  if (registered) globalShortcut.unregister(registered);
-  registered = '';
-  hotkeyTaken = false;
-  if (!settings.hotkey || recording) return;
-  if (tryKeys(settings.keys)) registered = settings.keys;
-  else { hotkeyTaken = true; console.error(`${settings.keys} is taken by another app`); }
+  for (const k of registered) globalShortcut.unregister(k);
+  registered = [];
+  for (const [on, keys, run] of [[settings.hotkey, 'keys', () => toggle('key')], [settings.note && settings.noteHotkey, 'noteKeys', () => note.toggle()]]) {
+    taken[keys] = false;
+    if (!on || recording) continue;
+    if (tryKeys(settings[keys], run)) registered.push(settings[keys]);
+    else { taken[keys] = true; console.error(`${settings[keys]} is taken by another app`); }
+  }
 }
-function tryKeys(keys) {
-  try { return globalShortcut.register(keys, () => toggle('key')); } catch { return false; }
+function tryKeys(keys, run = () => {}) {
+  try { return !registered.includes(keys) && globalShortcut.register(keys, run); } catch { return false; }
+}
+
+// Dragnote's folder. Inside a package Windows keeps it somewhere else than its
+// path says; Explorer needs the real one.
+function openNotes() {
+  try {
+    fs.mkdirSync(note.dir, { recursive: true });
+    shell.openPath(fs.realpathSync.native(note.dir));
+  } catch (e) {
+    console.error('Dragnote: its folder,', e.code);
+  }
 }
 
 // Windows starts it as electron.exe <project dir> while it is not packaged.
@@ -388,7 +413,7 @@ async function turnOff() {
 function settingsPayload() {
   return {
     values: settings, store: STORE, dark: nativeTheme.shouldUseDarkColors, windowsAccent: windowsAccent(),
-    windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), hotkeyTaken,
+    windowsTransparency: !nativeTheme.prefersReducedTransparency, hotZone: hotZoneOn(), taken,
     startWithWindows: startsWithWindows(), island: !!findIsland(),
     newVersion: updates && settings.updates ? updates.available : '', version: require('./package.json').version,
   };
@@ -400,8 +425,10 @@ function apply(old) {
   if (changed('theme')) nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
   if (changed('look', 'transparency', 'theme', 'accent', 'buttons')) send('theme', look());
   if (changed('look', 'transparency', 'theme', 'accent')) note.look();
+  if (changed('note')) { if (settings.note) note.start(); else note.stop(); }
+  if (changed('noteDrag', 'noteHidden')) note.refresh();
   if (changed('look') && state !== 'closed') sendCapture(screen.getDisplayMatching(win.getBounds()));
-  if (changed('hotkey', 'keys')) { setHotkey(); tray.setToolTip(tip()); }
+  if (changed('hotkey', 'keys', 'note', 'noteHotkey', 'noteKeys')) { setHotkey(); tray.setToolTip(tip()); }
   if (changed('updates')) checkUpdates();
   if (changed('winA')) helper.send(`wina ${settings.winA ? 1 : 0}`);
   if (changed('hotZone') && hintSent) { hintSent = 0; send('hint', { level: 0 }); }
@@ -439,14 +466,17 @@ settingsWin = new SettingsWindow({
       case 'record':
         if (recording !== !!value) { recording = !!value; setHotkey(); }
         return undefined;
-      case 'keys': {
+      case 'notes': return openNotes();
+      case 'keys': case 'noteKeys': {
         if (!goodKeys(value)) return settingsWin.update({ keysResult: { ok: false, why: 'weak' } });
-        const free = tryKeys(value);
+        const mine = name === 'keys' ? { keys: value, hotkey: true } : { noteKeys: value, noteHotkey: true };
+        const other = name === 'keys' ? 'noteKeys' : 'keys'; // droplet's own other hotkey, let go of while recording
+        const free = value !== settings[other] && tryKeys(value);
         if (free) globalShortcut.unregister(value); // only a test; setHotkey takes it
         recording = false;
-        if (free) set({ keys: value, hotkey: true });
+        if (free) set(mine);
         setHotkey();
-        return settingsWin.update({ keysResult: { ok: free, why: 'taken', keys: value } });
+        return settingsWin.update({ keysResult: { ok: free, why: value === settings[other] ? 'ours' : 'taken', keys: value } });
       }
     }
     return undefined;
@@ -460,6 +490,9 @@ settingsWin = new SettingsWindow({
 
 note = new Dragnote({
   look,
+  dir: app.getPath('userData'),
+  settings: () => settings,
+  open: (url, name) => win.webContents.executeJavaScript(`void window.open(${JSON.stringify(url)}, ${JSON.stringify(name)})`).catch(() => {}),
   capture: (to, d) => sendCapture(d, to),
   busy: () => state !== 'closed',
   askFull: (p) => helper.send(`full ${p.x} ${p.y}`),
@@ -584,7 +617,6 @@ app.whenReady().then(() => {
   createWindow();
   buildTray();
   startHelper();
-  note.start();
   setHotkey();
   // Also fires when the taskbar starts or stops hiding: the work area changes.
   screen.on('display-metrics-changed', () => helper.send('taskbar'));
@@ -607,5 +639,6 @@ app.on('window-all-closed', (e) => e.preventDefault());
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   store.flush();
+  note.stop();
   if (helper) helper.stop();
 });

@@ -197,6 +197,7 @@
 
   /* The two apps, as one window: island has the same tabs in the same order. */
   .tabs { display: flex; margin-top: 10px; }
+  #noteMore > .row:first-child, #noteMore + .row { border-top: 1px solid var(--divider); }
   .tabs button { flex: 1; text-align: center; }
   .tabs ~ div > .card:first-of-type { margin-top: 6px; }
   .btn.main { background: var(--accent-ui); color: var(--on-accent); border-color: transparent; font-weight: 600; }
@@ -239,7 +240,7 @@
       <div class="row">
         <div class="text"><div>Control Center</div>
           <div id="offAsk" hidden>
-            <div class="desc">Turning it off quits droplet, and it no longer starts with Windows. To turn it on again, open droplet from the Start menu.</div>
+            <div class="desc">This also turns off Dragnote: droplet quits, and no longer starts with Windows. Your notes stay. To turn it on again, open droplet from the Start menu.</div>
             <div class="pair"><button class="btn main" id="offYes">Turn off</button><button class="btn" id="offNo">Cancel</button></div>
           </div>
         </div>
@@ -288,6 +289,21 @@
       <div class="row"><span class="text">Click on the tray icon</span><button class="switch" id="trayClick" role="switch" aria-label="Open with the tray icon"></button></div>
       <div class="row"><span class="text">Top edge of the screen</span><button class="switch" id="hotZone" role="switch" aria-label="Open from the top edge"></button></div>
       <div class="row"><span class="text">Win+A, instead of Quick Settings</span><button class="switch" id="winA" role="switch" aria-label="Open with Win+A"></button></div>
+    </div>
+
+    <!-- Dragnote -->
+    <div class="card">
+      <div class="row"><div class="text"><div>Dragnote</div><div class="desc">Notes, pulled out of the top left corner.</div></div><button class="switch" id="note" role="switch" aria-label="Dragnote"></button></div>
+      <div id="noteMore">
+        <div class="row"><span class="text">Drag from the corner</span><button class="switch" id="noteDrag" role="switch" aria-label="Drag the note from the corner"></button></div>
+        <div class="row">
+          <div class="text"><div>Hotkey</div><div class="desc" id="noteKeysNote" role="status" hidden></div></div>
+          <button class="btn keys" id="noteKeys" title="Click, then press the new keys"></button>
+          <button class="switch" id="noteHotkey" role="switch" aria-label="Open the note with the hotkey"></button>
+        </div>
+        <div class="row"><span class="text">Hide from screen sharing</span><button class="switch" id="noteHidden" role="switch" aria-label="Hide the note from screen sharing"></button></div>
+      </div>
+      <div class="row"><div class="text"><div>Your notes</div><div class="desc">Plain text files on this PC.</div></div><button class="btn" id="notes">Open notes folder</button></div>
     </div>
 
     <!-- General -->

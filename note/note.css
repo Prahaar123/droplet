@@ -1,8 +1,63 @@
-:root { --label-2: rgba(235, 235, 245, 0.74); color-scheme: dark; }
-body.light { --label-2: rgba(60, 60, 67, 0.8); color-scheme: light; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+/* The panel's colours (panel.css). */
+:root {
+  --accent: #fff; --on-accent: #141416;
+  --label: #f5f5f7; --label-2: rgba(235, 235, 245, 0.74);
+  --tile: rgba(255, 255, 255, 0.13); --hover: rgba(255, 255, 255, 0.1); --track: rgba(255, 255, 255, 0.18);
+  color-scheme: dark;
+}
+body.light {
+  --label: #1c1c1e; --label-2: rgba(60, 60, 67, 0.8);
+  --tile: rgba(0, 0, 0, 0.07); --hover: rgba(0, 0, 0, 0.06); --track: rgba(0, 0, 0, 0.16);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none;
+  font: 13px/1.25 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--label);
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #glass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#note { position: absolute; inset: 44px; border-radius: 28px; outline: none; opacity: 0; transform: translateY(8px) scale(0.98); filter: blur(3px); }
+#note {
+  position: absolute; inset: 44px; border-radius: 28px; outline: none; overflow: hidden; display: flex; flex-direction: column;
+  opacity: 0; transform: translateY(8px) scale(0.98); filter: blur(3px);
+}
 #note.shown { opacity: 1; transform: none; filter: none; transition: opacity 0.24s ease, transform 0.32s cubic-bezier(0.34, 1.4, 0.64, 1), filter 0.24s ease; }
 #note.hiding { opacity: 0; transition: opacity 0.08s ease; }
-#grip { width: 36px; height: 4px; margin: 10px auto 0; border-radius: 2px; background: var(--label-2); opacity: 0.45; }
+
+header { flex: none; position: relative; height: 66px; padding: 24px 16px 0; display: flex; justify-content: space-between; touch-action: none; }
+#grip { position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 2px; background: var(--label-2); opacity: 0.45; }
+.seg { display: flex; height: 30px; padding: 2px; border-radius: 15px; background: var(--tile); }
+.seg button { padding: 0 14px; border-radius: 13px; color: var(--label-2); transition: background 0.16s ease, color 0.16s ease; }
+.seg button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.round { width: 30px; height: 30px; border-radius: 50%; background: var(--tile); display: grid; place-items: center; transition: background 0.16s ease, color 0.16s ease; }
+.round svg { width: 16px; height: 16px; fill: currentColor; }
+.round[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* The text field and, behind it, the same text unseen with the results in it.
+   Both wrap alike, so a result sits right after its "=". */
+.page { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 6px 0 16px; padding-right: 6px; display: grid; align-content: stretch; scrollbar-gutter: stable; }
+.page::-webkit-scrollbar { width: 4px; }
+.page::-webkit-scrollbar-thumb { background: var(--track); border-radius: 2px; }
+.page > * {
+  grid-area: 1 / 1; min-width: 0; min-height: 100%; margin: 0; padding: 4px 2px 8px; border: 0;
+  font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: normal; tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+}
+.page textarea { resize: none; outline: none; background: transparent; color: var(--label); caret-color: var(--accent); overflow: hidden; user-select: text; }
+.page textarea::selection { background: var(--accent); color: var(--on-accent); }
+.mirror { position: relative; color: transparent; pointer-events: none; }
+.mirror i { position: relative; font-style: normal; }
+.mirror b { position: absolute; left: 6px; top: 0; font-weight: 600; color: var(--accent); white-space: nowrap; line-height: 1.25; }
+
+footer { flex: none; height: 40px; padding: 0 30px 8px 18px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--label-2); }
+#status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+footer button { height: 26px; padding: 0 12px; border-radius: 13px; }
+footer button:hover { background: var(--hover); color: var(--label); }
+#clear.sure { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+.edge { position: absolute; touch-action: none; }
+.edge[data-edge="right"] { right: 0; top: 60px; bottom: 26px; width: 6px; cursor: ew-resize; }
+.edge[data-edge="bottom"] { bottom: 0; left: 26px; right: 26px; height: 6px; cursor: ns-resize; }
+.edge[data-edge="both"] { right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; }
