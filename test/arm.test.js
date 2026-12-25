@@ -303,9 +303,9 @@ test('while the note is open its page adds it, never the file behind its back', 
 
 test('a page may copy a result, and nothing else; Clear is only for Rough', (t) => {
   const { n, noteSays, copied } = setup(t);
-  for (const s of ['₹700', 'Rs 1000', '-$2.50', '1.5e30', '-0.3']) noteSays('copy', s);
+  for (const s of ['₹700', '₹1000', '-$2.50', '1.5e30', '-0.3']) noteSays('copy', s);
   assert.strictEqual(copied.length, 5);
-  for (const s of ['', 'hello', '₹', '1 2', '5\n6', '7'.repeat(50), null, { a: 1 }]) noteSays('copy', s);
+  for (const s of ['', 'hello', '₹', 'Rs 5', '1 2', '5\n6', '7'.repeat(50), null, { a: 1 }]) noteSays('copy', s);
   assert.strictEqual(copied.length, 5);
   const did = [];
   n.notes.clear = (tab) => { did.push(tab); return false; }; n.notes.undo = n.notes.clear;

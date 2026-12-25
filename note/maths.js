@@ -12,13 +12,13 @@
 
   // Numbers with a point for decimals; commas only where thousands have them.
   const NUMBER = String.raw`(?:\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?![\d,.])`;
-  const SIGN = String.raw`[₹$€£]|\brs\b\.?`;
+  const SIGN = '[₹$€£]';
+  const RUPEES = /(?<![a-z])(?:rs|inr)(?![a-z])\.?/gi; // "Rs 500", "Rs.500", "500rs", not "hrs"
   const TOKEN = new RegExp(String.raw`\s*(?:(${NUMBER})|([-+*/^()%]|\bof\b)|(${SIGN}))`, 'iy');
   // The sum at the end of a line. Not from an "of": "a profit of 450 + 3 =".
-  const SUM = new RegExp(String.raw`^(.*?)((?!\s*of\b)(?:[-\d.,+*/^()%\s₹$€£]|\bof\b|\brs\b)*)=\s*$`, 'i');
-  const plain = (s) => s.replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-');
+  const SUM = new RegExp(String.raw`^(.*?)((?!\s*of\b)(?:[-\d.,+*/^()%\s₹$€£]|\bof\b)*)=\s*$`, 'i');
+  const plain = (s) => s.replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(RUPEES, '₹');
   const number = (s) => Number(s.replace(/,/g, ''));
-  const sign = (s) => (/^rs/i.test(s) ? 'Rs ' : s);
   const fail = () => { throw new SyntaxError('unclear'); };
 
   // Numbers as they are, operators as text, a currency as { cur }.
@@ -28,7 +28,7 @@
     while (TOKEN.lastIndex < s.length) {
       const m = TOKEN.exec(s);
       if (!m) return null;
-      out.push(m[1] ? number(m[1]) : m[2] ? m[2].toLowerCase() : { cur: sign(m[3]) });
+      out.push(m[1] ? number(m[1]) : m[2] ? m[2].toLowerCase() : { cur: m[3] });
     }
     return out;
   }
@@ -134,7 +134,7 @@
   // The last number of a line without a result: "milk 2 packets ₹45". It has to
   // stand on its own. undefined: only words, a heading. null: unclear.
   const LAST = new RegExp(String.raw`(?<![\d.,])(${NUMBER})(\D*)$`);
-  const FRONT = new RegExp(`(?:${SIGN})\\s*$`, 'i'), BACK = new RegExp(`^\\s*(?:${SIGN})`, 'i');
+  const FRONT = new RegExp(`${SIGN}\\s*$`), BACK = new RegExp(`^\\s*${SIGN}`);
   function lastNumber(line) {
     if (!/\d/.test(line)) return undefined;
     if (line.length > LONG) return null;
@@ -151,7 +151,7 @@
     else if (/-\s*$/.test(head)) { if (!/[^\s\d%)]\s+-\s+$/.test(head)) return null; } // "milk - 50" is a dash, "milk -50" may not be
     else if (head && !/\s$|[^\d\s]:$/.test(head)) return null;      // x2, 12/25, 12:30, (2
     else if (/(?:[+*/^(%@\d]|\d\s*x)\s*$/i.test(head)) return null; // 12 + 8, 2 x 50, 1 000
-    return { v: k * number(m[1]), cur: sign((front || back || [''])[0].trim()) };
+    return { v: k * number(m[1]), cur: (front || back || [''])[0].trim() };
   }
 
   const TOTAL = /^\s*total\s*:?\s*=\s*$/i;
