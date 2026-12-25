@@ -500,7 +500,7 @@ function startHelper() {
   helper.on('message', (msg) => {
     switch (msg.type) {
       case 'down': note.clicked(screen.getCursorScreenPoint()); return clicked();
-      case 'full': return note.fullscreen(msg.on);
+      case 'full': return note.fullscreen(msg);
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
       case 'startup': startupTask = msg.state; settingsWin.update(); if (startupTold) startupTold(); return;

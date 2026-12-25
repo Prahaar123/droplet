@@ -181,15 +181,14 @@
       return q;
     }
 
-    // The same in the top left corner of the screen: a rounded bulge that runs
-    // out along both edges.
+    // The same in the top left corner of the screen: Dragnote's bulge. s.corner
+    // is its outline (note/bulge.js).
     _corner(s) {
-      const p = new Path2D(), w = s.mw, k = s.mh, t = k * 0.6;
+      const p = new Path2D(), w = s.mw;
       p.moveTo(-2, -2);
       p.lineTo(w, -2);
       p.lineTo(w, 0);
-      p.bezierCurveTo(w * 0.6, 0, k + t, k - t, k, k);
-      p.bezierCurveTo(k - t, k + t, 0, w * 0.6, 0, w);
+      for (const c of s.corner) p.bezierCurveTo(...c);
       p.lineTo(-2, w);
       p.closePath();
       return p;

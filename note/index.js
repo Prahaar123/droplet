@@ -1,23 +1,35 @@
 // Dragnote: a note pulled out of the top left corner of the screen as a drop.
 //
-// Two windows. The stage has the drop: a small square in the corner, as big as
-// the screen only while the drop moves. The note is a window of its own, made
+// The stage has the drop: a small square in the corner, as big as the screen only
+// while the drop moves; clicks always go through it. Each screen has a corner
+// window, invisible, that takes the mouse: 6 px, or all of the bulge once the
+// cursor has touched those (bulge.js). It takes it all the time, never only when
+// the cursor is seen coming, so no press is too fast for it. The note is a window of its own, made
 // when a drag starts and gone a while after it closes. `host` is what main gives:
 //   host.look()               colours and glass
 //   host.capture(win, d)      sends win the screen's picture, with Glass on
 //   host.busy()               the Control Center is open: the corner is off
-//   host.askFull(x, y)        asks the helper whether a fullscreen app is there
+//   host.askFull({ x, y })    asks the helper whether a fullscreen app is there
 //   host.changed()            the note opened or closed
 
 const { BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
 const place = require('./place');
+const bulge = require('./bulge');
 
 const KEYS = 'Ctrl+Alt+N';
-const ASK_MS = 250;       // how often to ask about fullscreen, near the corner only
+const ASK_MS = 500;       // how often to ask about fullscreen: known before the cursor comes
+const GRACE_MS = 150;     // the bulge stays armed this long after the cursor left it
 const STUCK_MS = 1500;    // a page that doesn't answer never leaves a big window behind
 const NOTE_LIVES_MS = 30000; // the closed note's window, for a quick second look
 const FADE_MS = 80;
+const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
+
+const LOOK = {
+  show: false, frame: false, transparent: true, resizable: false, movable: false,
+  minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false,
+  alwaysOnTop: true, type: 'toolbar', backgroundColor: '#00000000',
+};
 
 class Dragnote {
   constructor(host) {
@@ -29,7 +41,10 @@ class Dragnote {
     this.last = null;      // where the note last was, for the hotkey
     this.pinned = false;
     this.asked = 0;
-    this.full = true;      // until the helper has said otherwise
+    this.corners = new Map(); // display id -> { win, bounds, probe, full }
+    this.armed = null;     // the display whose bulge can be grabbed
+    this.left = 0;         // since when the cursor is off it
+    this.rebuild = () => { if (this.on && this.stageReady) this._corners(); };
     this.level = 0;
     ipcMain.on('note', (e, name, data) => {
       const from = [this.stage, this.note].find((w) => w && !w.isDestroyed() && w.webContents === e.sender);
@@ -45,12 +60,15 @@ class Dragnote {
     this.on = true;
     this.display = screen.getPrimaryDisplay();
     this._createStage();
+    for (const e of DISPLAY_EVENTS) screen.on(e, this.rebuild);
     try { this.keys = globalShortcut.register(KEYS, () => this.toggle()); } catch { this.keys = false; }
     if (!this.keys) console.error(`${KEYS} is taken by another app`);
   }
 
   stop() {
     this.on = false;
+    for (const e of DISPLAY_EVENTS) screen.removeListener(e, this.rebuild);
+    this._dropCorners();
     if (this.keys) globalShortcut.unregister(KEYS);
     this.keys = false;
     this._esc(false);
@@ -64,9 +82,7 @@ class Dragnote {
 
   _window(bounds, page, more) {
     const win = new BrowserWindow({
-      ...bounds, title: 'Dragnote', show: false, frame: false, transparent: true, resizable: false, movable: false,
-      minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false,
-      alwaysOnTop: true, type: 'toolbar', backgroundColor: '#00000000', ...more,
+      ...LOOK, ...bounds, title: 'Dragnote', ...more,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     win.setAlwaysOnTop(true, 'pop-up-menu');
@@ -83,8 +99,15 @@ class Dragnote {
     // Never takes the focus: a click or a short drag leaves the app below as it was.
     const win = this.stage = this._window(place.idle(this.display.bounds), 'stage.html', { focusable: false });
     this.stageReady = false;
+    // Its page opens the corners' windows: they share its process, and it hears their mouse itself.
+    win.webContents.setWindowOpenHandler(({ url, frameName }) => (url === 'about:blank' && /^corner--?\d+$/.test(frameName) ? {
+      action: 'allow',
+      overrideBrowserWindowOptions: { ...LOOK, title: 'Dragnote corner', focusable: false, width: 40, height: 40 },
+    } : { action: 'deny' }));
+    win.webContents.on('did-create-window', (w, { frameName }) => this._corner(w, Number(frameName.slice(7))));
     win.webContents.on('render-process-gone', () => {
       if (this.stage !== win) return;
+      this._dropCorners();
       win.destroy();
       this._esc(false);
       if (this.note && !this.note.isDestroyed()) this.note.destroy();
@@ -134,31 +157,108 @@ class Dragnote {
       const r = this.rect;
       this._mouse(this.note, p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
     }
-    if (this.state !== 'closed') return;
-    const c = place.corner(p, d.bounds);
     const now = Date.now();
-    if (!c.near) { this.asked = 0; this.full = true; }
-    else if (now - this.asked >= ASK_MS && !this.stage.mouse) {
+    if (now - this.asked >= ASK_MS) {
       this.asked = now;
-      // In the corner's own window, but outside the part that takes the mouse.
-      this.host.askFull(screen.dipToScreenPoint({ x: d.bounds.x + 12, y: d.bounds.y + 12 }));
+      for (const [id, c] of this.corners) if (id !== this.armed) this.host.askFull(c.probe);
     }
-    const free = c.near && !this.full && !this.host.busy();
-    if (free && d.id !== this.display.id) {
-      this.display = d;
-      this._bounds(this.stage, place.idle(d.bounds));
+    this._gates();
+    if (this.state !== 'closed') return;
+    if (this.armed !== null) {
+      const c = this.corners.get(this.armed), { x, y } = c.bounds;
+      if (!this._free(c)) this._disarm();
+      else if (bulge.holds(p.x - x, p.y - y)) this.left = 0;
+      else if (!this.left) this.left = now;
+      else if (now - this.left >= GRACE_MS) this._disarm();
+      if (this.armed !== null) return;
     }
-    this._mouse(this.stage, free && c.on);
-    const level = free ? c.level : 0;
-    if (level !== this.level) {
-      if (level && !this.level) this._send(this.stage, 'look', this.host.look());
-      this.level = level;
-      this._send(this.stage, 'hint', level);
-    }
+    // The hint. It only shows: neither this nor being late with it changes what takes the mouse.
+    const here = this.corners.get(d.id), c = place.corner(p, d.bounds);
+    const level = here && this._free(here) ? c.level : 0;
+    if (level === this.level) return;
+    if (level && !this.level) { this._display(d.id); this._send(this.stage, 'look', this.host.look()); }
+    this.level = level;
+    this._send(this.stage, 'hint', level);
   }
 
   // The helper's answer.
-  fullscreen(on) { this.full = !!on; }
+  fullscreen({ x, y, on }) {
+    for (const c of this.corners.values()) if (c.probe.x === x && c.probe.y === y) c.full = !!on;
+    this._gates();
+  }
+
+  // ---- the corners ----
+
+  _dropCorners() {
+    for (const c of this.corners.values()) if (c.win && !c.win.isDestroyed()) c.win.destroy();
+    this.corners.clear();
+    this.armed = null;
+  }
+
+  // One for every screen, so the one the cursor comes to is there already.
+  _corners() {
+    if (this.state === 'pulling') { setTimeout(this.rebuild, 1000); return; } // it holds the mouse now
+    this._disarm();
+    this._dropCorners();
+    for (const d of screen.getAllDisplays()) {
+      const probe = screen.dipToScreenPoint({ x: d.bounds.x + 12, y: d.bounds.y + 12 }); // outside the 6 px, so the app is there
+      this.corners.set(d.id, { win: null, bounds: d.bounds, probe, full: null }); // null: not known yet
+    }
+    this.asked = 0;
+    this._send(this.stage, 'corners', [...this.corners.keys()]);
+  }
+
+  _corner(win, id) {
+    const c = this.corners.get(id);
+    if (!c) { win.destroy(); return; }
+    c.win = win;
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.setAlwaysOnTop(true, 'pop-up-menu');
+    win.setBounds(place.grab(c.bounds));
+    win.setShape(bulge.region(false));
+    win.setIgnoreMouseEvents(true);
+    win.mouse = false;
+    win.showInactive();
+    this._gates();
+  }
+
+  _free(c) { return c.full === false && !this.host.busy(); }
+
+  // Which corners take the mouse. This follows what is open or fullscreen, never the cursor.
+  _gates() {
+    for (const [id, c] of this.corners) this._mouse(c.win, this.state === 'closed' ? this._free(c) : this.state === 'pulling' && id === this.armed);
+  }
+
+  _arm(id) {
+    const c = this.corners.get(id);
+    if (this.armed === id) return;
+    if (this.state !== 'closed' || !c || !c.win || !this._free(c)) { this._send(this.stage, 'arm', false); return; }
+    this._disarm();
+    c.win.setShape(bulge.region(true));
+    this.armed = id;
+    this.left = 0;
+    this._display(id);
+    this._send(this.stage, 'arm', true);
+  }
+
+  _disarm() {
+    if (this.armed === null) return;
+    const c = this.corners.get(this.armed);
+    this.armed = null;
+    if (c && c.win && !c.win.isDestroyed()) c.win.setShape(bulge.region(false));
+    this.level = 0;
+    this._send(this.stage, 'hint', 0);
+    this._send(this.stage, 'arm', false);
+    this._gates();
+  }
+
+  // The bulge is drawn on this screen.
+  _display(id) {
+    if (this.display.id === id) return;
+    this.display = screen.getAllDisplays().find((d) => d.id === id) || this.display;
+    this._bounds(this.stage, place.idle(this.display.bounds));
+  }
 
   look() { for (const w of [this.stage, this.note]) this._send(w, 'look', this.host.look()); }
 
@@ -170,21 +270,26 @@ class Dragnote {
         this.level = 0;
         this._send(this.stage, 'look', this.host.look());
         this.stage.showInactive();
+        this._corners();
         return undefined;
       case 'note-ready':
         this._send(this.note, 'look', this.host.look());
         return this._noteDrawn();
+      case 'arm': return this._arm(data);
       case 'press':
-        if (this.state !== 'closed') return undefined;
+        if (this.state !== 'closed' || this.armed === null) return undefined;
         this.state = 'pulling';
         this._grow();
         this._esc(true);
         this._createNote();
         return undefined;
       case 'cancel': // the page takes the drop back and says 'idle' when it is gone
-        this._mouse(this.stage, false);
+        this._disarm();
         this._esc(false);
         return this._watchdog();
+      case 'click': // still armed, as before the press
+        if (this.state === 'pulling') { this.left = 0; this._idle(); }
+        return undefined;
       case 'drop': {
         if (this.state !== 'pulling' || !data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return undefined;
         const b = this.display.bounds;
@@ -227,7 +332,6 @@ class Dragnote {
   _idle() {
     clearTimeout(this.stuck);
     this._esc(false);
-    this._mouse(this.stage, false);
     this._bounds(this.stage, place.idle(this.display.bounds));
     this.level = 0;
     const open = this.state === 'opening' && this.note && !this.note.isDestroyed() && this.note.isVisible();
@@ -236,6 +340,7 @@ class Dragnote {
       clearTimeout(this.noteTimer);
       this.noteTimer = setTimeout(() => { if (this.state === 'closed' && this.note && !this.note.isDestroyed()) this.note.destroy(); }, NOTE_LIVES_MS);
     }
+    this._gates();
     this.host.changed();
     if (open && this.closeNext) this.close();
     this.closeNext = false;
@@ -252,7 +357,8 @@ class Dragnote {
     this.state = 'opening';
     this.closeNext = false;
     this.rect = this.last = rect;
-    this._mouse(this.stage, false);
+    this._disarm();
+    this._gates();
     this._esc(false);
     const b = this.display.bounds;
     this._send(this.stage, 'spread', { ...rect, x: rect.x - b.x, y: rect.y - b.y });
@@ -276,6 +382,7 @@ class Dragnote {
   toggle() {
     if (this.isOpen) this.close();
     else if (this.state === 'closed' && this.stageReady && !this.host.busy()) {
+      this._disarm();
       this.display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       this._createNote();
       this._grow();

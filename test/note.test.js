@@ -15,9 +15,8 @@ test('the corner is 6 px, on whichever screen the cursor is', () => {
     assert.strictEqual(at(3, 3).level, 1);
     assert.ok(at(20, 20).level > at(30, 30).level && at(30, 30).level > 0);
     assert.strictEqual(at(60, 5).level, 0);
-    assert.ok(at(100, 60).near && !at(300, 0).near);
   }
-  assert.ok(!place.corner({ x: -1, y: 0 }, A).near, 'another screen');
+  assert.strictEqual(place.corner({ x: -1, y: 0 }, A).level, 0, 'another screen');
 });
 
 test('it never meets the Control Center at the top left: its hot zone starts at 150 px', () => {
@@ -33,7 +32,7 @@ test('the note hangs from the drop and stays on the screen', () => {
 });
 
 test('only a small square is there when nothing moves', () => {
-  assert.deepStrictEqual(place.idle(LEFT), { x: -2560, y: -200, width: 64, height: 64 });
+  assert.deepStrictEqual(place.idle(LEFT), { x: -2560, y: -200, width: 80, height: 80 });
   assert.strictEqual(place.stage(A).height, 1079, 'not all of it, or it counts as fullscreen');
 });
 

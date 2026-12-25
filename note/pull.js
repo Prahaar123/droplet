@@ -10,6 +10,7 @@
 
 (function (root) {
   const { Droplet } = root;
+  const Bulge = root.Bulge || require('./bulge');
   const { Spring, OPEN, CLOSE } = Droplet;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -18,6 +19,7 @@
   const TEAR = 240;   // the neck tears here
   const MEND = 190;   // and is whole again here
   const FOLLOW = [3000, 98]; // about 30 ms behind the cursor: enough to feel like water
+  const MOVED = 50;   // and so does a drag shorter than this, wherever on the bulge it began
   const BACK = [520, 30];
   const FLY = 0.15;   // s, corner to note with the hotkey
 
@@ -27,19 +29,41 @@
       this.onCaught = opts.onCaught || (() => {}); // back in the corner, nothing left
       this.tear = new Spring();                    // 0: the neck is whole, 1: torn
       this.offX = new Spring();
+      this.a = new Spring();                       // 0: a hint, 1: armed
+      this.armed = false;
+      this.near = 0;                               // the hint's last level
       this.grown = 0;                              // 0..1, how much of the drop is out
     }
 
-    // The bulge. Smaller than the panel's: only the corner is ours.
+    // The bulge: only a faint hint that something is here, until it is armed.
     hint(level) {
-      if (this.phase !== 'closed' && this.phase !== 'hint') return;
+      this.near = level;
+      if (this.armed || (this.phase !== 'closed' && this.phase !== 'hint')) return;
       if (level <= 0 && this.phase === 'closed') return;
       if (this.phase === 'closed') { this.mw.jump(10); this.mh.jump(0); }
       this.level = level;
-      this.mw.set(level > 0 ? 16 + 22 * level : 10, 420, 34);
-      this.mh.set(level > 0 ? 2 + 8 * level : 0, 420, 34);
+      this.mw.set(level > 0 ? 14 + 12 * level : 10, 420, 34);
+      this.mh.set(level > 0 ? 2 + 4 * level : 0, 420, 34);
+      this.a.set(0, 420, 34);
+      this._bulge();
+    }
+
+    // The corner was touched: it pops out, and can be grabbed.
+    arm(on) {
+      if (on === this.armed || (on && this.phase !== 'closed' && this.phase !== 'hint')) return;
+      this.armed = on;
+      if (!on) { this.hint(this.near); return; }
+      if (this.phase === 'closed') { this.mw.jump(10); this.mh.jump(0); }
+      this.level = 1;
+      this.mw.set(Bulge.ARMED.w, 900, 38);
+      this.mh.set(Bulge.ARMED.k, 900, 38);
+      this.a.set(1, 900, 38);
+      this._bulge();
+    }
+
+    _bulge() {
       this.phase = 'hint';
-      if (this.reduced) { this.mw.jump(this.mw.t); this.mh.jump(this.mh.t); }
+      if (this.reduced) for (const s of [this.mw, this.mh, this.a]) s.jump(s.t);
       this._start();
     }
 
@@ -63,10 +87,13 @@
       this.grown = 0;
       this.splash = [];
       this.level = 1;
+      this.armed = false;
+      this.near = 0;
+      this.a.set(0, 900, 48);
     }
 
-    // Whether letting go at x, y springs back.
-    static short(x, y) { return Math.hypot(x, y) < SHORT; }
+    // Whether letting go at x, y springs back, for a drag that began at x0, y0.
+    static short(x, y, x0 = 0, y0 = 0) { return Math.hypot(x, y) < SHORT || Math.hypot(x - x0, y - y0) < MOVED; }
 
     back() {
       return new Promise((resolve) => {
@@ -174,6 +201,8 @@
 
     _step(dt) {
       super._step(dt); // its own phases, the splash and `u`
+      this.a.step(dt);
+      if (this.phase === 'hint' && (Math.abs(this.a.x - this.a.t) > 0.002 || Math.abs(this.a.v) > 0.02)) this.resting = false;
       switch (this.phase) {
         case 'pull':
           this.cx.step(dt); this.cy.step(dt);
@@ -252,7 +281,8 @@
       const s = super.shapes();
       if (!s) return null;
       const D = this.drop;
-      s.corner = true;
+      s.corner = Bulge.curve(s.mw, s.mh, this.a.x);
+      if (this.phase === 'hint') s.alpha = lerp(0.25 + 0.2 * this.level, 1, clamp(this.a.x, 0, 1));
       if (this.phase === 'caught') s.body = null;
       if (this.phase === 'caught') s.goo = false;
       if (this.phase === 'pull' || this.phase === 'back' || this.phase === 'fly' || this.phase === 'home' || this.phase === 'spread') this._neck(s.splash);

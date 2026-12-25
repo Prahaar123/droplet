@@ -9,6 +9,7 @@ globalThis.requestAnimationFrame = (f) => queue.push(f);
 require('../droplet');
 require('../note/pull');
 const { Droplet, Pull } = globalThis;
+const Bulge = require('../note/bulge');
 
 beforeEach(() => { now = 0; queue = []; Math.random = () => 0.5; performance.now = () => now; });
 afterEach(() => { Math.random = random; performance.now = perf; });
@@ -79,6 +80,37 @@ test('Esc brings it back from far away too, in under half a second', () => {
   d.pull(1500, 900); frames(40);
   d.back(); frames(30);
   assert.strictEqual(d.phase, 'closed');
+});
+
+test('unarmed it is a faint hint; armed it pops out to the outline that takes the press', () => {
+  const d = new Pull(host);
+  d.hint(1); frames(40);
+  const faint = d.shapes();
+  assert.ok(faint.alpha < 0.5 && faint.mw < 30 && faint.mh < 8);
+  d.arm(true); frames(9);
+  assert.ok(d.shapes().mw > 36, 'out within 150 ms');
+  frames(40);
+  const s = d.shapes();
+  assert.deepStrictEqual([s.alpha, Math.round(s.mw), Math.round(s.mh)], [1, Bulge.ARMED.w, Bulge.ARMED.k]);
+  assert.strictEqual(queue.length, 0, 'and rests');
+  d.hint(0.2); frames(20);
+  assert.strictEqual(Math.round(d.shapes().mw), Bulge.ARMED.w, 'the hint does not touch it');
+  d.arm(false); frames(60);
+  assert.ok(d.shapes().alpha < 0.5);
+  d.hint(0); frames(60);
+  assert.strictEqual(d.shapes(), null);
+});
+
+test('from the armed bulge the drop is the same as before within 0.2 s', () => {
+  const run = (armed) => { const d = new Pull(host); d.hint(1); if (armed) d.arm(true); frames(40); d.pull(150, 110); frames(14); return [d.mw.x, d.mh.x, d.cx.x, d.cy.x]; };
+  const a = run(true), b = run(false);
+  a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1, `${a} and ${b}`));
+});
+
+test('a drag that starts at the rim of the bulge has to be a real drag too', () => {
+  assert.ok(Pull.short(45, 45, 33, 33), 'over 60 px from the corner, but only 17 px long');
+  assert.ok(!Pull.short(80, 80, 33, 33));
+  assert.ok(!Pull.short(50, 50, 2, 2), 'from the corner itself the limit is 60 px, as before');
 });
 
 test('a click does nothing, not even a drop', async () => {

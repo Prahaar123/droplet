@@ -1690,7 +1690,7 @@ static class Taskbar {
 }
 
 // Whether the window at a point fills its whole screen: a game, a video, a
-// presentation. Asked by Dragnote while the cursor is near its corner. Windows
+// presentation. Asked by Dragnote twice a second. Windows
 // that let the mouse through (droplet's own, overlays) are not seen by it.
 static class Full {
   public static void Answer(string line) {
@@ -1702,7 +1702,7 @@ static class Full {
     bool on;
     try { on = At(x, y); }
     finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
-    Program.Write("{\"type\":\"full\",\"on\":" + (on ? "true" : "false") + "}");
+    Program.Write("{\"type\":\"full\",\"x\":" + x + ",\"y\":" + y + ",\"on\":" + (on ? "true" : "false") + "}");
   }
 
   static bool At(int x, int y) {
