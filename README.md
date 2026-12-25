@@ -36,7 +36,12 @@ To open droplet, press **Ctrl+Alt+C** or click its tray icon. If your taskbar hi
 
 ## Dragnote
 
-A notepad in the top left corner. Touch the corner, drag the drop out and let go: it spreads into a note. Two tabs, saved as you type, and `2^10 =` shows its result. A click elsewhere puts it away, unless it is pinned. Ctrl+Alt+N opens it too. Notes are plain, unencrypted text files on your PC.
+A notepad in the top left corner. Touch the corner, drag the drop out and let go: it spreads into a note. A click elsewhere puts it away, unless it is pinned. Ctrl+Alt+N opens it too. Everything is saved as you type.
+
+- **Rough** does quick maths: `2^10 =`, `450 + 18% =`, `₹500 + 200 =`, and `total =` adds up the lines above it. Click a result to copy it. Ctrl+Alt+R adds the text you copied last, without opening the note; a tiny drop in the corner says it is saved.
+- **Important** has checkboxes: type `[]` and a space at the start of a line.
+
+Notes are plain, unencrypted text files on your PC.
 
 ## Privacy
 

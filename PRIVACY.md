@@ -18,6 +18,7 @@
 | Which window is in front, only while the panel or the note is open or opening: its number, not its title or content | To give the note the keyboard, and to give it back to the app you were in | No |
 | Whether the app in the top left corner of each screen fills it, twice a second | To leave the corner alone in games, videos and presentations | No |
 | What you write in Dragnote | To keep your notes | Yes, on this PC, as **plain, unencrypted text**: anyone who can open your files can read it. See [Your notes](#your-notes) |
+| The text you copied last, only at the moment you press the *Save to Rough* hotkey | To add it to your Rough note. Anything the app you copied from marks as private, as password managers do, is skipped. droplet can't recognise a password that isn't marked | Yes, in the Rough note, as **plain, unencrypted text**. Skipped text isn't kept anywhere |
 | The Windows key and A, only with *Win+A* on | To open droplet with them. Other keys are passed on and not looked at further | No |
 
 Windows counts the list of Wi-Fi networks as location information and may ask you to allow it. droplet doesn't work out where you are.
@@ -28,8 +29,9 @@ Your settings are stored on your PC: in `%APPDATA%\droplet`, or for the Microsof
 
 Dragnote saves what you write as text files in a `notes` folder beside the settings, while you type. Don't keep passwords in it: the files are not encrypted. *Open notes folder* in the settings shows them.
 
-- *Clear* keeps the old text in a file of its own (`rough.cleared.txt`), so it can be undone, until the next *Clear*. Delete that file too if the text has to be gone.
+- *Clear*, in Rough, keeps the old text in a file of its own (`rough.cleared.txt`), so it can be undone, until the next *Clear*. Delete that file too if the text has to be gone.
 - If another program changed a note while it was open, that version is kept as a second file.
+- Results of sums are only shown, never saved. Clicking one puts it on the clipboard.
 - droplet never sends your notes anywhere, never writes them to a log and doesn't use a spelling service. A backup or sync program you set up yourself may copy the folder.
 - The note is left out of screenshots, recordings and screen shares, unless you turn off *Hide from screen sharing*.
 

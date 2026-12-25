@@ -97,11 +97,15 @@ Where this differs from the section above, this wins. Later rounds below win ove
 
 ## Dragnote (branch `dragnote`, built 2026-12-25)
 
-A notepad pulled out of the top left corner as a drop: tabs Rough and Important, saved while typing, Clear with Undo, quick maths, pin, move, size.
+A notepad pulled out of the top left corner as a drop: tabs Rough (quick maths, Clear with Undo) and Important (checkboxes), Save to Rough, saved while typing, pin, move, size. **No more features after 2026-12-25** (owner's decision).
 
 - **Text** (`files.js`): `userData\notes\rough.txt` and `important.txt`. Nothing typed may be lost: main has every change at once and writes within 0.4 s and before closing. Clear first copies to `*.cleared.txt`, Undo puts that above what was typed since. A file changed elsewhere is kept as `rough (2).txt`, one that isn't UTF-8 is shown as unreadable and never written. Last tab and place are in `dragnote.json`, so Reset to defaults doesn't touch them.
 - **Never wait for `fsync` when saving:** it takes up to 100 ms and made the closing visibly late. It follows in the background.
-- **Maths** (`maths.js`): the result is only shown, never part of the text. Anything unclear shows nothing.
+- **Maths** (`maths.js`, only Rough): the result is only shown, never part of the text; a click copies it. Anything unclear shows nothing: `450 + 18% * 2`, mixed currencies (₹ and Rs count as two). `total =` skips lines without a digit and shows nothing if one line is unclear ("5kg", "12:30", "milk -50") or another `total =` is in between, which would count twice.
+- **Important** (`boxes.js`): `[ ]` and `[x]` in the file, ☐ and ☑ in the field, which are equally wide. Its text is shown by the copy behind the field (`.mirror`), the field's own is transparent; that is how a ticked line can be dim. No Clear and no Undo: an old `important.cleared.txt` just stays in the folder.
+- **The field must grow with its copy** (`.page`'s `minmax(max-content, 1fr)`), or in a long note the text scrolls away from its results. `follow()` keeps the cursor in view. Test with more text than fits.
+- **Save to Rough** (`saveCopied`, Ctrl+Alt+R): the helper (`Clip`) reads the clipboard once per press, checking for "private" and reading under one lock. While the note is open its page adds the text, otherwise main does: two writers would lose text. The tiny drop (`drip` in `pull.js`) only comes once it is on the disk; no drop means nothing was added. A held key adds once (same clipboard number within 1.2 s).
+- **Clipboard in tests:** never the owner's. `test/clip.cs` runs in a window station of its own, which has its own clipboard; in the app stub `readClipboard` and `writeClipboard`.
 - **Pin** lasts until the note closes. Esc and the hotkey close a pinned note too.
 - **Hide from screen sharing** off makes the note solid, or the glass would blur its own picture.
 - **Owner's decisions:** a click elsewhere always closes it unless pinned, saving first; an "Open notes folder" button; uninstalling the GitHub edition leaves the notes; PRIVACY.md says they are plain, unencrypted text; the Control Center off switch says that it turns off Dragnote too; a drag opens the note where it is let go, the hotkey where it last was.
