@@ -35,6 +35,8 @@ Answer the questionnaire as a utility. droplet has no violence, no purchases, no
 >
 > Four round buttons of your choice: Power mode, Keep awake, Hotspot, Screen snip, Lock PC and Calculator.
 >
+> Dragnote: a notepad in the top left corner. Pull the drop out and let go, and it spreads into a note that saves as you type. Rough does quick math, with percent, currencies and totals. Important has checkboxes. A hotkey adds the text you copied last without opening the note. Your notes are plain text files on your PC, and droplet never sends them anywhere.
+>
 > Make it yours: a solid or a glass background, dark or light, and six accent colors. Open it with a hotkey, the tray icon or, if your taskbar hides itself, by resting the cursor on the top edge of the screen.
 >
 > droplet has no account, no ads and no tracking, and it is open source. It works on its own, and connects with the separate app island when both are installed.
@@ -46,6 +48,7 @@ Answer the questionnaire as a utility. droplet has no violence, no purchases, no
 - Brightness for the built-in screen, and for monitors that support DDC/CI
 - Volume for the PC and for each app, and the output device
 - Power mode, hotspot, keep awake, screen snip, lock and calculator buttons
+- Dragnote: a notepad with quick math and checkboxes, saved as you type
 - Solid or glass background, dark or light, six accent colors
 - Opens with a hotkey, from the tray or from the top edge of the screen
 - No account, no ads, no tracking
@@ -60,6 +63,7 @@ Answer the questionnaire as a utility. droplet has no violence, no purchases, no
 | `wifi.png` | Join a Wi-Fi network without opening Settings |
 | `bluetooth.png` | Your Bluetooth devices |
 | `sound.png` | A volume for every app, and the output device |
+| `dragnote.png` | Dragnote: quick math and checkboxes, a drag away |
 | `main-light.png` | Light mode |
 
 Don't use the pictures in `docs/screenshots`: they show Night light and Dark mode, which the Store edition does not have.
@@ -70,7 +74,7 @@ Don't use the pictures in `docs/screenshots`: they show Night light and Dark mod
 
 `runFullTrust` is a restricted capability, so Partner Center asks for a reason:
 
-> droplet is a desktop (Electron) app with a small helper program. It needs full trust to show an always-on-top panel at the edge of the screen, and to use the Windows desktop APIs for volume and output devices (Core Audio), brightness (WMI and DDC/CI), Wi-Fi networks (Native Wifi) and the power mode. It runs as the user, never as administrator.
+> droplet is a desktop (Electron) app with a small helper program. It needs full trust to show an always-on-top panel at the edge of the screen, and to use the Windows desktop APIs for volume and output devices (Core Audio), brightness (WMI and DDC/CI), Wi-Fi networks (Native Wifi) and the power mode. Its notepad also uses them to take and return the keyboard focus, and to read copied text when the user presses that hotkey. It runs as the user, never as administrator.
 
 The others need no approval. If a reviewer asks:
 
@@ -96,9 +100,11 @@ The package also declares:
 >
 > If the taskbar is set to hide automatically, you can also rest the cursor on the top edge of the primary screen, about 300 pixels from its right end.
 >
+> Dragnote, the notepad: press Ctrl+Alt+N. Or move the mouse into the top left corner of the screen, press on the bulge that appears, drag it at least 60 pixels away and let go. Esc or a click elsewhere closes it. Ctrl+Alt+R adds the text that was copied last to its Rough tab; a tiny drop in the corner confirms it. The clipboard is read only when that hotkey is pressed, and content marked as private is skipped. Notes are saved as text files in the app's data folder and are never sent anywhere.
+>
 > The panel closes when the cursor leaves it, when you click elsewhere, or with Esc. For the settings, right-click the panel, or right-click the tray icon and choose Settings. Quit is in the tray icon's menu too.
 >
-> The panel is excluded from screen capture on purpose, because its glass background would otherwise capture itself. It does not appear in screenshots, recordings or some remote sessions. Please look at the screen itself to test it.
+> The panel and the note are excluded from screen capture on purpose, because their glass background would otherwise capture itself. For the note this can be turned off in the settings. They do not appear in screenshots, recordings or some remote sessions. Please look at the screen itself to test it.
 >
 > No account is needed. The controls depend on the hardware: without a Wi-Fi or Bluetooth adapter, or a screen whose brightness can be changed, that control has nothing to show. The hotspot button opens Windows Settings when there is no connection to share.
 >

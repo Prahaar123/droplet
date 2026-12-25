@@ -91,7 +91,7 @@ Where this differs from the section above, this wins. Later rounds below win ove
   1. The real identity from Partner Center in `build/store.js` (name, publisher, publisher display name). The owner sends it.
   2. One more `npm run dist:store` with it. The Store needs no signature from us. The owner submits.
   3. Try what was not tested in the package (the list above), best in the private-audience version from the Store: that is also the first real install and update.
-- `docs/store-listing.md` is what goes into Partner Center. Its pictures come from `npm run store:screenshots` (`docs/store/`), with neutral names and only what the Store edition has. No Apple or other brand names in the listing or in `package.json`'s description, which ends up in the package.
+- `docs/store-listing.md` is what goes into Partner Center. Its pictures come from `npm run store:screenshots` (`docs/store/`), with neutral names and only what the Store edition has. Dragnote's is drawn from the real `note.html` with the made-up text in `scripts/note-preview.js`, and cut out for the README (`docs/screenshots/dragnote.png`). No Apple or other brand names in the listing or in `package.json`'s description, which ends up in the package.
 - **Privacy:** sample names only in code, tests and screenshots (Home_5G, Library_WiFi). The history was rewritten on 2026-12-25 to the owner's GitHub no-reply address. Commit only with that address.
 - Tests: `npm test`. A change to what droplet reads, stores or sends also has to change PRIVACY.md and SECURITY.md.
 

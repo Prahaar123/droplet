@@ -15,6 +15,7 @@ A Control Center for Windows, inspired by macOS and One UI. It falls from the to
 - **Brightness and sound:** one bar each. Behind them: every screen, every app's volume, and the output device.
 - **Four round buttons** of your choice: Power mode, Night light, Hotspot, Screen snip, Keep awake, Lock PC, Calculator.
 - **Dark mode** for Windows, beside the brightness bar.
+- **Dragnote:** a notepad you pull out of the top left corner. [More below](#dragnote).
 - **Your look:** solid or glass, dark or light, six accent colours.
 
 It works alone, and connects with [island](https://github.com/yatinannam/island), a Dynamic Island for Windows, when both are installed.
@@ -36,12 +37,14 @@ To open droplet, press **Ctrl+Alt+C** or click its tray icon. If your taskbar hi
 
 ## Dragnote
 
+<img src="docs/screenshots/dragnote.png" width="640" alt="Dragnote's two tabs: Rough with sums and their results, Important with checkboxes">
+
 A notepad in the top left corner. Touch the corner, drag the drop out and let go: it spreads into a note. A click elsewhere puts it away, unless it is pinned. Ctrl+Alt+N opens it too. Everything is saved as you type.
 
 - **Rough** does quick maths: `2^10 =`, `450 + 18% =`, `₹500 + 200 =`, and `total =` adds up the lines above it. Click a result to copy it. Ctrl+Alt+R adds the text you copied last, without opening the note; a tiny drop in the corner says it is saved.
 - **Important** has checkboxes: type `[]` and a space at the start of a line.
 
-Notes are plain, unencrypted text files on your PC.
+Notes are plain, unencrypted text files on your PC, so don't keep passwords in them. Uninstalling leaves them in `%APPDATA%\droplet\notes`. Dragnote and its hotkeys can be changed or turned off in the settings.
 
 ## Privacy
 
@@ -89,7 +92,7 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `edition.js` | GitHub or Microsoft Store: what differs |
 | `link.js`, `island.js`, `update.js` | The `prahaar-droplet://` links, finding island, the update notice |
 | `docs/ISLAND-LINK.md` | How droplet and island connect |
-| `build/`, `store/`, `scripts/` | Installer, Store package, icons |
+| `build/`, `scripts/` | Installer, Store package, icons, screenshots |
 
 ## Credits
 
