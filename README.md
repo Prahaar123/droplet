@@ -92,7 +92,7 @@ Open `panel.html` straight in a browser to preview the animation and UI on sampl
 | `edition.js` | GitHub or Microsoft Store: what differs |
 | `link.js`, `island.js`, `update.js` | The `prahaar-droplet://` links, finding island, the update notice |
 | `docs/ISLAND-LINK.md` | How droplet and island connect |
-| `build/`, `scripts/` | Installer, Store package, icons, screenshots |
+| `build/`, `store/`, `scripts/` | Installer, Store package, icons, screenshots |
 
 ## Credits
 
