@@ -21,7 +21,7 @@ It runs as you, without administrator rights.
 | Registry (GitHub edition) | Reads and writes Windows' theme values and its Night light record. Its own `Run` value with *Start with Windows* on. The installer registers the `prahaar-droplet` link. All for the current user |
 | Screen content | Only with the *Glass* background: the area behind the open panel, in memory |
 | Keyboard | One hotkey. With *Win+A* on (off by default), a low-level keyboard hook that looks only for that combination |
-| Files | `%APPDATA%\droplet`: settings, and when it last looked for an update |
+| Files | `%APPDATA%\droplet`: settings, and in the GitHub edition when it last looked for an update. The Store edition keeps its settings in its package folder, unless `%APPDATA%\droplet` was already there |
 | Network (GitHub edition) | One HTTPS request a day at most to `api.github.com/repos/Prahaar123/droplet/releases/latest`, which can be turned off. Only the version number in the answer is used; the *Download* button opens a fixed address in your browser. The Store edition makes no requests |
 | Links | `prahaar-droplet://open` and `prahaar-droplet://settings?x=…&y=…` open a window. Any website can call them, so they do nothing else, and everything that is not exactly this is ignored |
 | island | One line of JSON to `\\.\pipe\island-<user>` when Wi-Fi or a Bluetooth device connects or disconnects ([docs/ISLAND-LINK.md](docs/ISLAND-LINK.md)). Only to a program of the same Windows user, which can see who called but not act as them |

@@ -19,7 +19,7 @@
 
 Windows counts the list of Wi-Fi networks as location information and may ask you to allow it. droplet doesn't work out where you are.
 
-Your settings are stored in `%APPDATA%\droplet`, on your PC.
+Your settings are stored on your PC: in `%APPDATA%\droplet`, or for the Microsoft Store version in its own package folder. If the GitHub version was there first, both use `%APPDATA%\droplet`.
 
 ## What leaves your PC
 
@@ -32,7 +32,7 @@ If [island](https://github.com/yatinannam/island) is running on your PC, under y
 
 ## Removing your data
 
-Uninstalling the Microsoft Store version removes its data. For the GitHub version, also delete `%APPDATA%\droplet`. Wi-Fi networks and Bluetooth devices you added belong to Windows and stay until you remove them.
+Uninstalling the Microsoft Store version removes its package folder and what is in it. For the GitHub version, or if you ever had both, also delete `%APPDATA%\droplet`. Wi-Fi networks and Bluetooth devices you added belong to Windows and stay until you remove them.
 
 ## Questions
 
