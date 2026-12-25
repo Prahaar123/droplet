@@ -4,7 +4,7 @@ module.exports = {
   productName: 'droplet by prahaar',
   copyright: 'Copyright © 2026 Prahaar Akkaldevi',
   directories: { output: 'dist', buildResources: 'build' },
-  files: ['*.js', 'panel.html', 'panel.css', 'settings/**', 'helper/index.js', 'assets/**', 'package.json'],
+  files: ['*.js', 'panel.html', 'panel.css', 'settings/**', 'note/**', 'helper/index.js', 'assets/**', 'package.json'],
   extraResources: [
     { from: 'build/bin/ccd.exe', to: 'ccd.exe' },
     { from: 'LICENSE', to: 'LICENSE.txt' },

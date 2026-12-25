@@ -16,6 +16,7 @@ const island = require('./island');
 const update = require('./update');
 const { Store, goodKeys, seen } = require('./settings/store');
 const { SettingsWindow } = require('./settings/window');
+const { Dragnote } = require('./note');
 
 const STORE = edition.isStore();
 const WINDIR = process.env.WINDIR || 'C:\\Windows';
@@ -78,6 +79,7 @@ let taskbar = { autohide: true, edge: 'bottom', size: 48 }; // from the helper; 
 const store = new Store(app.getPath('userData'), STORE);
 let settings = store.values;
 let settingsWin = null;
+let note = null;         // Dragnote (note/index.js)
 let hotkeyTaken = false; // another app has our hotkey
 let recording = false;   // the settings window is listening for a new one
 let blocker = null;      // Keep awake, until droplet quits
@@ -202,7 +204,7 @@ function look() {
 
 const sourceIds = new Map(); // display id -> desktopCapturer source id
 
-async function sendCapture(d) {
+async function sendCapture(d, to = win) {
   if (!look().glass) return;
   try {
     if (!sourceIds.has(d.id)) {
@@ -211,14 +213,19 @@ async function sendCapture(d) {
       for (const s of sources) sourceIds.set(Number(s.display_id), s.id);
     }
     const sourceId = sourceIds.get(d.id);
-    if (sourceId) send('capture', { sourceId, display: d.bounds, window: win.getBounds() });
+    if (sourceId && !to.isDestroyed()) to.webContents.send(to === win ? 'capture' : 'note-capture', { sourceId, display: d.bounds, window: to.getBounds() });
   } catch (e) {
     console.error('glass:', e.message);
   }
 }
 
+// The helper reports clicks while the panel or the note is open.
+function watchMouse() {
+  helper.send(`mouse ${state === 'open' || state === 'opening' || note.isOpen ? 1 : 0}`);
+}
+
 function open(how) {
-  if (!win || state === 'open' || state === 'opening') return;
+  if (!win || note.pulling || state === 'open' || state === 'opening') return;
   afterClose = null;
   show(how, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
 }
@@ -239,7 +246,7 @@ function show(how, d) {
   pinned = false;
   send('open', { ...look(), place: spot });
   sendCapture(d);
-  helper.send('mouse 1');
+  watchMouse();
   helper.send('watch 1');
   helper.send('refresh');
 }
@@ -250,7 +257,7 @@ function close() {
   state = 'closing';
   zoneArmed = false;
   setMouse(false);
-  helper.send('mouse 0');
+  watchMouse();
   helper.send('watch 0');
   send('close');
   // If the page never answers (crashed or stuck), hide anyway.
@@ -296,17 +303,18 @@ function tick() {
   const now = Date.now();
   const isOpen = state === 'open' || state === 'opening';
 
+  note.tick(p, d);
   setMouse(isOpen && (held || inside(p, 12)));
 
-  if (!inZone) { zoneSince = 0; zoneArmed = true; }
+  if (!inZone || note.pulling) { zoneSince = 0; zoneArmed = true; }
   if (hotZoneOn() && state === 'closed') {
-    const level = inRange && zoneArmed && dy < HINT_H ? Math.round((1 - dy / HINT_H) * 50) / 50 : 0;
+    const level = inRange && zoneArmed && !note.pulling && dy < HINT_H ? Math.round((1 - dy / HINT_H) * 50) / 50 : 0;
     if (level !== hintSent) {
       if (!hintSent) place(d, 'zone');
       hintSent = level;
       send('hint', { level, place: spot });
     }
-    if (inZone && zoneArmed) {
+    if (inZone && zoneArmed && !note.pulling) {
       if (!zoneSince) { zoneSince = now; sendCapture(d); } // a head start for the glass
       else if (now - zoneSince >= ZONE_DWELL_MS) { zoneArmed = false; open('zone'); }
     }
@@ -391,6 +399,7 @@ function apply(old) {
   const changed = (...keys) => keys.some((k) => String(old[k]) !== String(settings[k]));
   if (changed('theme')) nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
   if (changed('look', 'transparency', 'theme', 'accent', 'buttons')) send('theme', look());
+  if (changed('look', 'transparency', 'theme', 'accent')) note.look();
   if (changed('look') && state !== 'closed') sendCapture(screen.getDisplayMatching(win.getBounds()));
   if (changed('hotkey', 'keys')) { setHotkey(); tray.setToolTip(tip()); }
   if (changed('updates')) checkUpdates();
@@ -449,6 +458,14 @@ settingsWin = new SettingsWindow({
   keepOpen: () => win.isFocused(),
 });
 
+note = new Dragnote({
+  look,
+  capture: (to, d) => sendCapture(d, to),
+  busy: () => state !== 'closed',
+  askFull: (p) => helper.send(`full ${p.x} ${p.y}`),
+  changed: () => { if (helper) watchMouse(); },
+});
+
 // Only the settings. The panel stays as it is until a change is worth seeing (apply).
 function openSettings(at) {
   settingsWin.show(at);
@@ -482,7 +499,8 @@ function startHelper() {
   helper = new Helper({ store: STORE });
   helper.on('message', (msg) => {
     switch (msg.type) {
-      case 'down': return clicked();
+      case 'down': note.clicked(screen.getCursorScreenPoint()); return clicked();
+      case 'full': return note.fullscreen(msg.on);
       case 'wina': return toggle('key');
       case 'taskbar': taskbar = msg; return;
       case 'startup': startupTask = msg.state; settingsWin.update(); if (startupTold) startupTold(); return;
@@ -496,7 +514,8 @@ function startHelper() {
   helper.on('ready', () => {
     if (settings.winA) helper.send('wina 1');
     if (STORE) helper.send('startup');
-    if (state === 'open' || state === 'opening') { helper.send('mouse 1'); helper.send('watch 1'); helper.send('refresh'); }
+    if (state === 'open' || state === 'opening') { helper.send('watch 1'); helper.send('refresh'); }
+    watchMouse();
   });
   helper.start();
 }
@@ -565,6 +584,7 @@ app.whenReady().then(() => {
   createWindow();
   buildTray();
   startHelper();
+  note.start();
   setHotkey();
   // Also fires when the taskbar starts or stops hiding: the work area changes.
   screen.on('display-metrics-changed', () => helper.send('taskbar'));
@@ -575,7 +595,7 @@ app.whenReady().then(() => {
     setTimeout(checkUpdates, 60 * 1000);
     setInterval(checkUpdates, 60 * 60 * 1000);
   }
-  const relook = () => { send('theme', look()); settingsWin.update(); };
+  const relook = () => { send('theme', look()); note.look(); settingsWin.update(); };
   nativeTheme.on('updated', relook);
   systemPreferences.on('accent-color-changed', relook);
   const l = link.fromArgs(process.argv);

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Dragnote</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* Windows lets a press through where a window is fully transparent. */
+#corner { position: absolute; left: 0; top: 0; width: 6px; height: 6px; background: rgba(0, 0, 0, 0.01); touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="glass"></canvas>
+<div id="corner"></div>
+<script src="../glass.js"></script>
+<script src="../droplet.js"></script>
+<script src="pull.js"></script>
+<script src="stage.js"></script>
+</body>
+</html>
