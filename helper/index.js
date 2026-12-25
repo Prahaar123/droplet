@@ -80,9 +80,12 @@ const ALLOWED = [
   /^power (efficiency|balanced|performance)$/,
   /^media (play|next|prev)$/,
 ];
+// Only main gives these: no page chooses which window gets the keyboard.
+const MAIN_ONLY = [/^(un)?focus \d{1,19}$/];
+const fromPage = (cmd) => !MAIN_ONLY.some((re) => re.test(cmd));
 const GITHUB_ONLY = [/^(night|dark) [01]$/];
 const STORE_ONLY = [/^startup( [01])?$/]; // Windows' startup task
-const allowed = (cmd, store) => [...ALLOWED, ...(store ? STORE_ONLY : GITHUB_ONLY)].some((re) => re.test(cmd));
+const allowed = (cmd, store) => [...ALLOWED, ...MAIN_ONLY, ...(store ? STORE_ONLY : GITHUB_ONLY)].some((re) => re.test(cmd));
 
 class Helper extends EventEmitter {
   constructor({ store = false } = {}) {
@@ -136,4 +139,4 @@ class Helper extends EventEmitter {
   }
 }
 
-module.exports = { Helper, build, allowed };
+module.exports = { Helper, build, allowed, fromPage };

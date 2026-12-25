@@ -74,6 +74,8 @@ static class Program {
         if (line.StartsWith("bright ") || line.StartsWith("mon ")) Dimmer.Post(line);
         // Dragnote's corner is off until this is answered.
         else if (line.StartsWith("full ")) SafeRun(delegate () { Full.Answer(line); });
+        // The keyboard can't wait for the audio either, nor this thread for another app.
+        else if (line.StartsWith("focus ") || line.StartsWith("unfocus ")) { string l = line; Background(delegate () { Front.Do(l); }); }
         else queue.Add(line);
       }
       queue.CompleteAdding();
@@ -83,6 +85,7 @@ static class Program {
     reader.IsBackground = true;
     reader.Start();
     Dimmer.Start();
+    Background(Front.Warm);
 #if !STORE
     SafeRun(Night.Start);
 #endif
@@ -1689,6 +1692,105 @@ static class Taskbar {
   [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
 }
 
+// Gives the keyboard to a window of ours, and back to the one that had it.
+// Windows refuses this to a program that did not get the last input, for example
+// when the user is typing somewhere else, and Electron then still says "focused".
+// So the answer comes from Windows: which window is really in front.
+static class Front {
+  static readonly object gate = new object();
+  static readonly Dictionary<long, IntPtr> before = new Dictionary<long, IntPtr>(); // window -> what was in front before it
+  static IntPtr now, want; // want: asked for and refused; told when the user brings it forward
+
+  // The first call would take 80 ms longer: everything it needs is loaded now.
+  public static void Warm() {
+    Marshal.PrelinkAll(typeof(Front));
+    foreach (var m in typeof(Front).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
+      if ((m.Attributes & System.Reflection.MethodAttributes.PinvokeImpl) == 0) System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle);
+    Look();
+  }
+
+  public static void Do(string line) {
+    var p = line.Split(' ');
+    long id;
+    if (p.Length != 2 || !long.TryParse(p[1], out id)) return;
+    IntPtr w = new IntPtr(id);
+    if (p[0] == "focus") {
+      Look(); // before it changes: this is where the keyboard goes back to
+      bool ok = IsWindow(w) && Take(w);
+      lock (gate) want = ok ? IntPtr.Zero : w;
+      Look();
+      Tell(w, ok);
+      return;
+    }
+    // Closing. If the user has gone to another app already, that one keeps it.
+    Look();
+    IntPtr back;
+    lock (gate) { want = IntPtr.Zero; if (!before.TryGetValue(id, out back)) return; }
+    if (GetForegroundWindow() == w && IsWindow(back) && IsWindowVisible(back) && !IsIconic(back)) Take(back, w);
+    Look();
+  }
+
+  // Something opened. What was in front since the last time is not known, so for
+  // the window that is there now nothing is "before".
+  public static void Start() {
+    IntPtr w = GetForegroundWindow();
+    lock (gate) { if (w != IntPtr.Zero && w != now) { now = w; before.Remove(w.ToInt64()); } }
+  }
+
+  // Also called by the mouse thread while something is open.
+  public static void Look() {
+    IntPtr w = GetForegroundWindow(), told = IntPtr.Zero;
+    if (w == IntPtr.Zero) return; // changing right now
+    lock (gate) {
+      if (w == now) return;
+      if (before.Count > 50) before.Clear();
+      if (now != IntPtr.Zero) before[w.ToInt64()] = now;
+      now = w;
+      if (w == want) { told = w; want = IntPtr.Zero; }
+    }
+    if (told != IntPtr.Zero) Tell(told, true);
+  }
+
+  static void Tell(IntPtr w, bool ok) { Program.Write("{\"type\":\"focus\",\"window\":\"" + w.ToInt64() + "\",\"ok\":" + (ok ? "true" : "false") + "}"); }
+
+  // `only`: stop as soon as anything but this window is in front.
+  static bool Take(IntPtr w, IntPtr only = default(IntPtr)) {
+    for (int i = 0; i < 4; i++) {
+      IntPtr f = GetForegroundWindow();
+      if (f == w) return true;
+      if (only != IntPtr.Zero && f != only && f != IntPtr.Zero) return false;
+      SetForegroundWindow(w);
+      if (GetForegroundWindow() == w) return true;
+      // As part of the input of the app in front it is allowed. Not with an app
+      // that hangs: we would wait for it.
+      uint pid, other = f == IntPtr.Zero ? 0 : GetWindowThreadProcessId(f, out pid), me = GetCurrentThreadId();
+      if (other != 0 && other != me && !IsHungAppWindow(f) && AttachThreadInput(me, other, true)) {
+        try { SetForegroundWindow(w); } finally { AttachThreadInput(me, other, false); }
+        if (GetForegroundWindow() == w) return true;
+      }
+      // Or as the program with the last input: a key that does not exist, as in WinA.
+      if (i > 0) {
+        keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+        keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(w);
+      }
+      Thread.Sleep(15);
+    }
+    return GetForegroundWindow() == w;
+  }
+
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr w);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+}
+
 // Whether the window at a point fills its whole screen: a game, a video, a
 // presentation. Asked by Dragnote twice a second. Windows
 // that let the mouse through (droplet's own, overlays) are not seen by it.
@@ -2012,10 +2114,12 @@ static class Mouse {
   }
 
   static void Loop() {
+    Front.Start();
     Down(); // forget clicks from before
     bool was = true;
     while (on) {
       bool now = Down();
+      Front.Look();
       if (now && !was) Program.Write("{\"type\":\"down\"}");
       was = now;
       Thread.Sleep(10);

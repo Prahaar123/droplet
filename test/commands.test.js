@@ -1,7 +1,7 @@
 // What the page may send to the helper.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { allowed } = require('../helper');
+const { allowed, fromPage } = require('../helper');
 const ok = (s) => allowed(s, false);
 
 test('the commands the page uses pass', () => {
@@ -19,4 +19,10 @@ test('Dark mode and Night light do not exist in the Store edition, the startup t
   for (const s of ['night 1', 'night 0', 'dark 1', 'dark 0']) { assert.ok(allowed(s, false), s); assert.ok(!allowed(s, true), s); }
   for (const s of ['startup', 'startup 1', 'startup 0']) { assert.ok(!allowed(s, false), s); assert.ok(allowed(s, true), s); }
   assert.ok(allowed('hotspot 1', true));
+});
+
+test('only main says which window gets the keyboard, never a page', () => {
+  for (const s of ['focus 1234567', 'unfocus 1234567']) assert.ok(allowed(s, false) && allowed(s, true) && !fromPage(s), s);
+  for (const s of ['focus', 'focus x', 'focus 1 2', 'focus -1', 'refocus 1']) assert.ok(!ok(s), s);
+  assert.ok(fromPage('vol 0.5'));
 });
