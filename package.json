@@ -10,6 +10,7 @@
     "dev": "electron . --open",
     "test": "node --test \"test/*.test.js\"",
     "icons": "electron scripts/make-icons.js",
+    "store:screenshots": "electron scripts/store-screenshots.js",
     "build:helper": "node scripts/build-helper.js",
     "dist": "npm run build:helper && electron-builder --win --x64 --config build/github.js",
     "dist:store": "npm run build:helper && electron-builder --win --x64 --config build/store.js"
