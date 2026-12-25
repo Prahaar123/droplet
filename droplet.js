@@ -355,4 +355,5 @@
   }
 
   root.Droplet = Droplet;
+  Object.assign(Droplet, { Spring, OPEN, CLOSE }); // for Dragnote's drop (note/pull.js)
 })(typeof window !== 'undefined' ? window : globalThis);

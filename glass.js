@@ -28,6 +28,7 @@
       this.readyAt = 0;
       this.cap = null; this.info = null; this.active = false; this.stopTimer = 0;
       this.last = null;
+      this.box = null;       // the part of the window the canvas covers; null: all of it
       this._size();
       addEventListener('resize', () => { this._size(); this.redraw(); });
     }
@@ -59,9 +60,17 @@
 
     _size() {
       this.dpr = devicePixelRatio || 1;
-      const w = Math.round(innerWidth * this.dpr), h = Math.round(innerHeight * this.dpr);
+      const w = Math.round((this.box ? this.box.w : innerWidth) * this.dpr), h = Math.round((this.box ? this.box.h : innerHeight) * this.dpr);
       for (const c of [this.canvas, this.mask.c, this.shapes.c, this.mat.c]) { c.width = w; c.height = h; }
       this.noise = null;
+    }
+
+    // Dragnote's window is as big as the screen while the drop moves: paint only
+    // around the drop. The caller moves the canvas there.
+    setBox(b) {
+      const resized = !this.box || b.w !== this.box.w || b.h !== this.box.h;
+      this.box = b;
+      if (resized) this._size();
     }
 
     // ---- capture --------------------------------------------------------------
@@ -158,6 +167,7 @@
 
     // The bulge at the screen edge: a bell curve that starts just past the edge.
     _bell(s) {
+      if (s.corner) return this._corner(s);
       const p = new Path2D(), k = s.dir, a = s.ax, e = s.edge, w = s.mw, h = s.mh * k;
       p.moveTo(a - w, e - 2 * k);
       p.lineTo(a - w, e);
@@ -169,6 +179,20 @@
       const q = new Path2D();
       q.addPath(p, new DOMMatrix([0, 1, 1, 0, 0, 0])); // x and y swapped
       return q;
+    }
+
+    // The same in the top left corner of the screen: a rounded bulge that runs
+    // out along both edges.
+    _corner(s) {
+      const p = new Path2D(), w = s.mw, k = s.mh, t = k * 0.6;
+      p.moveTo(-2, -2);
+      p.lineTo(w, -2);
+      p.lineTo(w, 0);
+      p.bezierCurveTo(w * 0.6, 0, k + t, k - t, k, k);
+      p.bezierCurveTo(k - t, k + t, 0, w * 0.6, 0, w);
+      p.lineTo(-2, w);
+      p.closePath();
+      return p;
     }
 
     _body(b, inset = 0) {
@@ -236,7 +260,7 @@
       const { ctx, dpr } = this;
       const W = this.canvas.width, H = this.canvas.height;
       const m = this.material();
-      const begin = (x) => { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); x.setTransform(dpr, 0, 0, dpr, 0, 0); };
+      const begin = (x) => { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); x.setTransform(dpr, 0, 0, dpr, this.box ? -this.box.x * dpr : 0, this.box ? -this.box.y * dpr : 0); };
       begin(ctx);
       const bell = s.mh > 0.2 && s.mw > 1 ? this._bell(s) : null;
       const body = s.body && this._body(s.body);
@@ -299,7 +323,7 @@
       };
       if (bell && !body) {
         ctx.save();
-        ctx.beginPath(); ctx.rect(0, 1, innerWidth, innerHeight - 2); ctx.clip();
+        ctx.beginPath(); ctx.rect(s.corner ? 1 : 0, 1, innerWidth, innerHeight - 2); ctx.clip();
         ctx.globalAlpha = s.alpha;
         ctx.strokeStyle = this.cfg.dark ? 'rgba(255, 255, 255, 0.45)' : this.cfg.glass ? 'rgba(255, 255, 255, 0.9)' : 'rgba(0, 0, 0, 0.18)';
         ctx.lineWidth = 1;
@@ -317,7 +341,8 @@
         ctx.fillStyle = sheen;
         ctx.fillRect(b.x, b.y, b.w, b.h);
         ctx.restore();
-        rim(b.y, b.y + b.h, this._body(b, 0.5), Math.max(s.size, 0.8 * s.glint));
+        // On a neck the small drop's rim would be a ring inside the water.
+        rim(b.y, b.y + b.h, this._body(b, 0.5), s.corner ? s.size : Math.max(s.size, 0.8 * s.glint));
       }
       if (body && s.glint > 0) { // the highlight that makes the small drop read as water
         const b = s.body;
