@@ -1,7 +1,7 @@
 {
   "name": "droplet",
   "version": "1.0.1",
-  "description": "A macOS-style Control Center for Windows that drops from the top of the screen like water",
+  "description": "A Control Center for Windows that drops from the top of the screen like water",
   "author": "Prahaar Akkaldevi",
   "license": "MIT",
   "main": "main.js",
